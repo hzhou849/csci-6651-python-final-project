@@ -8,6 +8,12 @@
 ## About
 Placeholder
 
+### Modules used:
+**yFinance:** retrieve financial data  
+**pandas:** data management with frames  
+**streamlit:**  web interface  
+```python -m pip install yfinance pandas matplotlib streamlit```
+
 
 ## Build Instructions
  To install requirements.txt
