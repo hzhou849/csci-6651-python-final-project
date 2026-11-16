@@ -10,4 +10,7 @@ Placeholder
 
 
 ## Build Instructions
- Placeholder
+ To install requirements.txt
+```py
+python -m pip install -r requirements.txt
+```
