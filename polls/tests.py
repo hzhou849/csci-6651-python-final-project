@@ -24,3 +24,127 @@ class StockTest(TestCase):
     def test_database_starts_empty(self):
         # AMZN from the test above was rolled back
         self.assertEqual(Stock.objects.count(), 0)
+
+class GetAllPositionsTest(TestCase):
+
+    def setUp(self):
+        from datetime import timedelta
+        self.stock = Stock.objects.create(
+            stock_id="NASDAQ:AMZN", exchange="NASDAQ", ticker="AMZN", stock_name="Amazon",
+        )
+        self.account = Account.objects.create(account_name="Main", currency="USD")
+        self.other_account = Account.objects.create(account_name="Other", currency="USD")
+        now = timezone.now()
+        self.old_open = Position.objects.create(
+            stock_id=self.stock, account_id=self.account, side=Position.Side.BUY,
+            quantity=10, entry_price=Decimal("100.00"), entry_time=now - timedelta(days=2),
+        )
+        self.closed = Position.objects.create(
+            stock_id=self.stock, account_id=self.account, side=Position.Side.BUY,
+            quantity=5, entry_price=Decimal("120.00"), entry_time=now - timedelta(days=1),
+            square_off_price=Decimal("130.00"), square_off_time=now, status=Position.Status.CLOSED,
+        )
+        self.new_open_other = Position.objects.create(
+            stock_id=self.stock, account_id=self.other_account, side=Position.Side.SELL,
+            quantity=3, entry_price=Decimal("125.00"), entry_time=now,
+        )
+
+    def test_returns_all_newest_first(self):
+        from .services import get_all_positions
+        ids = [p["position_id"] for p in get_all_positions()]
+        self.assertEqual(ids, [self.new_open_other.position_id, self.closed.position_id, self.old_open.position_id])
+
+    def test_dict_fields(self):
+        from .services import get_all_positions
+        p = get_all_positions(status="CLOSED")[0]
+        self.assertEqual(p["stock_id"], "NASDAQ:AMZN")
+        self.assertEqual(p["account_id"], self.account.account_id)
+        self.assertEqual(p["quantity"], 5)
+        self.assertEqual(p["square_off_price"], Decimal("130.00"))
+
+    def test_filter_by_status_and_account(self):
+        from .services import get_all_positions
+        self.assertEqual(len(get_all_positions(status="open")), 2)
+        self.assertEqual(len(get_all_positions(account_id=self.account.account_id)), 2)
+        both = get_all_positions(status="OPEN", account_id=self.account.account_id)
+        self.assertEqual([p["position_id"] for p in both], [self.old_open.position_id])
+
+    def test_bad_status_raises(self):
+        from .services import get_all_positions
+        with self.assertRaises(ValueError):
+            get_all_positions(status="PENDING")
+
+    def test_empty_database(self):
+        from .services import get_all_positions
+        Position.objects.all().delete()
+        self.assertEqual(get_all_positions(), [])
+
+
+class GetAllAccountsTest(TestCase):
+
+    def test_returns_all_oldest_first(self):
+        from .services import get_all_accounts
+        first = Account.objects.create(account_name="Main", currency="USD", cash_balance=Decimal("500.00"))
+        second = Account.objects.create(account_name="Savings", currency="CAD")
+
+        accounts = get_all_accounts()
+
+        self.assertEqual([a["account_id"] for a in accounts], [first.account_id, second.account_id])
+        self.assertEqual(accounts[0]["account_name"], "Main")
+        self.assertEqual(accounts[0]["cash_balance"], Decimal("500.00"))
+        self.assertEqual(accounts[1]["currency"], "CAD")
+        self.assertEqual(accounts[1]["cash_balance"], Decimal("0.00"))
+
+    def test_empty_database(self):
+        from .services import get_all_accounts
+        self.assertEqual(get_all_accounts(), [])
+
+
+class CreateAccountTest(TestCase):
+
+    def test_creates_account_without_deposit(self):
+        from .services import create_account
+        account = create_account("  Main Brokerage ", "usd")
+
+        self.assertEqual(account["account_name"], "Main Brokerage")
+        self.assertEqual(account["currency"], "USD")
+        self.assertEqual(account["cash_balance"], Decimal("0"))
+        self.assertTrue(Account.objects.filter(account_id=account["account_id"]).exists())
+        self.assertEqual(CTransaction.objects.count(), 0)
+
+    def test_initial_deposit_creates_deposit_transaction(self):
+        from .services import create_account
+        account = create_account("Main", "USD", initial_deposit="1000.50")
+
+        saved = Account.objects.get(account_id=account["account_id"])
+        self.assertEqual(saved.cash_balance, Decimal("1000.50"))
+        txn = CTransaction.objects.get()
+        self.assertEqual(txn.account_id, saved)
+        self.assertEqual(txn.txn_type, "DEPOSIT")
+        self.assertEqual(txn.amount, Decimal("1000.50"))
+
+    def test_float_deposit_is_exact(self):
+        from .services import create_account
+        account = create_account("Main", "USD", initial_deposit=0.1)
+        self.assertEqual(account["cash_balance"], Decimal("0.1"))
+
+    def test_invalid_inputs_raise_and_save_nothing(self):
+        from .services import create_account
+        bad_inputs = [
+            ("", "USD", 0),
+            ("   ", "USD", 0),
+            ("x" * 101, "USD", 0),
+            ("Main", "US", 0),
+            ("Main", "US1", 0),
+            ("Main", None, 0),
+            ("Main", "USD", -5),
+            ("Main", "USD", "abc"),
+            ("Main", "USD", "10.001"),
+            ("Main", "USD", "NaN"),
+        ]
+        for name, currency, deposit in bad_inputs:
+            with self.subTest(name=name, currency=currency, deposit=deposit):
+                with self.assertRaises(ValueError):
+                    create_account(name, currency, deposit)
+        self.assertEqual(Account.objects.count(), 0)
+        self.assertEqual(CTransaction.objects.count(), 0)
