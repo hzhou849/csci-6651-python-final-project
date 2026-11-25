@@ -1,12 +1,13 @@
 from decimal import Decimal, InvalidOperation
 
 from django.db import transaction
+from django.db.models import F
 
 from polls.models import Account, CTransaction
 
 
 def _account_to_dict(account):
-    """Turn an Account row into a plain dict (easy to use with pandas / Streamlit)."""
+    """Turn an Account row into a plain dict"""
     return {
         "account_id": account.account_id,
         "account_name": account.account_name,
@@ -14,6 +15,25 @@ def _account_to_dict(account):
         "created_at": account.created_at,
         "cash_balance": account.cash_balance,
     }
+
+
+def _to_money(value, field_name):
+    """
+    Convert value (number or string) to a Decimal with at most 2 decimal places.
+
+    Raises:
+        ValueError: if value is not a finite number or has more than 2 decimals.
+    """
+    try:
+        # str() first so a float like 0.1 doesn't turn into 0.1000000000000000055...
+        amount = Decimal(str(value))
+    except InvalidOperation:
+        raise ValueError(f"{field_name} must be a number, got {value!r}")
+    if not amount.is_finite():
+        raise ValueError(f"{field_name} must be a number, got {value!r}")
+    if amount != amount.quantize(Decimal("0.01")):
+        raise ValueError(f"{field_name} can have at most 2 decimal places")
+    return amount
 
 
 def get_all_accounts():
@@ -46,15 +66,9 @@ def create_account(account_name, currency, initial_deposit=0):
     if len(currency) != 3 or not currency.isalpha():
         raise ValueError(f"currency must be a 3-letter code like 'USD', got {currency!r}")
 
-    try:
-        # str() first so a float like 0.1 doesn't turn into 0.1000000000000000055...
-        initial_deposit = Decimal(str(initial_deposit))
-    except InvalidOperation:
-        raise ValueError(f"initial_deposit must be a number, got {initial_deposit!r}")
-    if not initial_deposit.is_finite() or initial_deposit < 0:
+    initial_deposit = _to_money(initial_deposit, "initial_deposit")
+    if initial_deposit < 0:
         raise ValueError("initial_deposit must be 0 or more")
-    if initial_deposit != initial_deposit.quantize(Decimal("0.01")):
-        raise ValueError("initial_deposit can have at most 2 decimal places")
 
     # All or nothing: either the account and its deposit are both saved, or neither.
     with transaction.atomic():
@@ -69,5 +83,43 @@ def create_account(account_name, currency, initial_deposit=0):
                 txn_type=CTransaction.Transaction_Type.DEPOSIT,
                 amount=initial_deposit,
             )
+
+    return _account_to_dict(account)
+
+
+def deposit(account_id, amount):
+    """
+    Add money to an account and return the updated account as a dict.
+
+    Saves a DEPOSIT cash transaction and increases cash_balance by the same
+    amount, together in one database transaction (all or nothing).
+
+    Args:
+        account_id: id of the account to add money to.
+        amount: money to add (> 0, max 2 decimal places), number or string.
+
+    Raises:
+        ValueError: if the amount is invalid or the account doesn't exist
+            (nothing is saved).
+    """
+    amount = _to_money(amount, "amount")
+    if amount <= 0:
+        raise ValueError("amount must be more than 0")
+
+    with transaction.atomic():
+        # F() makes the database do "cash_balance = cash_balance + amount" itself,
+        # so two deposits at the same time can't overwrite each other.
+        updated = Account.objects.filter(account_id=account_id).update(
+            cash_balance=F("cash_balance") + amount
+        )
+        if updated == 0:
+            raise ValueError(f"account {account_id!r} not found")
+
+        account = Account.objects.get(account_id=account_id)
+        CTransaction.objects.create(
+            account_id=account,
+            txn_type=CTransaction.Transaction_Type.DEPOSIT,
+            amount=amount,
+        )
 
     return _account_to_dict(account)

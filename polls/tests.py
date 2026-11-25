@@ -148,3 +148,49 @@ class CreateAccountTest(TestCase):
                     create_account(name, currency, deposit)
         self.assertEqual(Account.objects.count(), 0)
         self.assertEqual(CTransaction.objects.count(), 0)
+
+
+class DepositTest(TestCase):
+
+    def setUp(self):
+        self.account = Account.objects.create(
+            account_name="Main", currency="USD", cash_balance=Decimal("100.00"),
+        )
+
+    def test_adds_money_and_saves_transaction(self):
+        from .services import deposit
+        result = deposit(self.account.account_id, "50.25")
+
+        self.assertEqual(result["cash_balance"], Decimal("150.25"))
+        self.account.refresh_from_db()
+        self.assertEqual(self.account.cash_balance, Decimal("150.25"))
+        txn = CTransaction.objects.get()
+        self.assertEqual(txn.account_id, self.account)
+        self.assertEqual(txn.txn_type, "DEPOSIT")
+        self.assertEqual(txn.amount, Decimal("50.25"))
+        self.assertIsNone(txn.position_id)
+
+    def test_multiple_deposits_add_up(self):
+        from .services import deposit
+        deposit(self.account.account_id, 10)
+        deposit(self.account.account_id, 0.1)
+        result = deposit(self.account.account_id, "0.20")
+
+        self.assertEqual(result["cash_balance"], Decimal("110.30"))
+        self.assertEqual(CTransaction.objects.count(), 3)
+
+    def test_unknown_account_raises_and_saves_nothing(self):
+        from .services import deposit
+        with self.assertRaises(ValueError):
+            deposit(999999, 50)
+        self.assertEqual(CTransaction.objects.count(), 0)
+
+    def test_invalid_amounts_raise_and_save_nothing(self):
+        from .services import deposit
+        for amount in [0, -5, "abc", "10.001", "NaN", "Infinity", None]:
+            with self.subTest(amount=amount):
+                with self.assertRaises(ValueError):
+                    deposit(self.account.account_id, amount)
+        self.account.refresh_from_db()
+        self.assertEqual(self.account.cash_balance, Decimal("100.00"))
+        self.assertEqual(CTransaction.objects.count(), 0)

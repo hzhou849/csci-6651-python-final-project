@@ -2,7 +2,7 @@ from polls.models import Position
 
 
 def _position_to_dict(position):
-    """Turn a Position row into a plain dict (easy to use with pandas / Streamlit)."""
+    """Turn a Position row into a plain dict"""
     return {
         "position_id": position.position_id,
         "stock_id": position.stock_id_id,        # e.g. "NASDAQ:AMZN"
