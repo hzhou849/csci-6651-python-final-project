@@ -194,3 +194,54 @@ class DepositTest(TestCase):
         self.account.refresh_from_db()
         self.assertEqual(self.account.cash_balance, Decimal("100.00"))
         self.assertEqual(CTransaction.objects.count(), 0)
+
+
+class GetAllTransactionsTest(TestCase):
+
+    def setUp(self):
+        from .services import create_account, deposit
+        self.main_id = create_account("Main", "USD", initial_deposit=1000)["account_id"]
+        self.other_id = create_account("Other", "USD", initial_deposit=50)["account_id"]
+        deposit(self.main_id, 25)
+
+        stock = Stock.objects.create(
+            stock_id="NASDAQ:AMZN", exchange="NASDAQ", ticker="AMZN", stock_name="Amazon",
+        )
+        self.position = Position.objects.create(
+            stock_id=stock, account_id_id=self.main_id, side=Position.Side.BUY,
+            quantity=2, entry_price=Decimal("100.00"), entry_time=timezone.now(),
+        )
+        self.buy = CTransaction.objects.create(
+            account_id_id=self.main_id, position_id=self.position,
+            txn_type=CTransaction.Transaction_Type.BUY, amount=Decimal("-200.00"),
+        )
+
+    def test_returns_all_newest_first(self):
+        from .services import get_all_transactions
+        txns = get_all_transactions()
+        ids = [t["txn_id"] for t in txns]
+        self.assertEqual(len(txns), 4)
+        self.assertEqual(ids, sorted(ids, reverse=True))
+        self.assertEqual(txns[0]["txn_id"], self.buy.txn_id)
+
+    def test_dict_fields(self):
+        from .services import get_all_transactions
+        buy = get_all_transactions(txn_type="BUY")[0]
+        self.assertEqual(buy["account_id"], self.main_id)
+        self.assertEqual(buy["position_id"], self.position.position_id)
+        self.assertEqual(buy["amount"], Decimal("-200.00"))
+        deposit_txn = get_all_transactions(account_id=self.other_id)[0]
+        self.assertIsNone(deposit_txn["position_id"])
+        self.assertEqual(deposit_txn["amount"], Decimal("50.00"))
+
+    def test_filters(self):
+        from .services import get_all_transactions
+        self.assertEqual(len(get_all_transactions(account_id=self.main_id)), 3)
+        self.assertEqual(len(get_all_transactions(txn_type="deposit")), 3)
+        self.assertEqual(len(get_all_transactions(account_id=self.main_id, txn_type="DEPOSIT")), 2)
+        self.assertEqual(get_all_transactions(txn_type="WITHDRAW"), [])
+
+    def test_bad_txn_type_raises(self):
+        from .services import get_all_transactions
+        with self.assertRaises(ValueError):
+            get_all_transactions(txn_type="REFUND")

@@ -11,5 +11,12 @@ Example:
 
 from .account_service import create_account, deposit, get_all_accounts
 from .position_service import get_all_positions
+from .transaction_service import get_all_transactions
 
-__all__ = ["create_account", "deposit", "get_all_accounts", "get_all_positions"]
+__all__ = [
+    "create_account",
+    "deposit",
+    "get_all_accounts",
+    "get_all_positions",
+    "get_all_transactions",
+]
