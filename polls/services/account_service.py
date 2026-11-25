@@ -42,6 +42,12 @@ def get_all_accounts():
     return [_account_to_dict(a) for a in accounts]
 
 
+def get_account(account_id):
+    """Return one account as a dict, or None if it doesn't exist."""
+    account = Account.objects.filter(account_id=account_id).first()
+    return _account_to_dict(account) if account else None
+
+
 def create_account(account_name, currency, initial_deposit=0):
     """
     Create a new account and return it as a dict.
@@ -120,6 +126,51 @@ def deposit(account_id, amount):
             account_id=account,
             txn_type=CTransaction.Transaction_Type.DEPOSIT,
             amount=amount,
+        )
+
+    return _account_to_dict(account)
+
+
+def withdraw(account_id, amount):
+    """
+    Take money out of an account and return the updated account as a dict.
+
+    Saves a WITHDRAW cash transaction (with a negative amount) and lowers
+    cash_balance by the same amount, together in one database transaction
+    (all or nothing).
+
+    Args:
+        account_id: id of the account to take money from.
+        amount: money to take out (> 0, max 2 decimal places), number or string.
+
+    Raises:
+        ValueError: if the amount is invalid, the account doesn't exist, or the
+            account doesn't have enough cash (nothing is saved).
+    """
+    amount = _to_money(amount, "amount")
+    if amount <= 0:
+        raise ValueError("amount must be more than 0")
+
+    with transaction.atomic():
+        # The balance check is part of the UPDATE itself, so two withdrawals at
+        # the same time can't both pass the check and overdraw the account.
+        updated = Account.objects.filter(
+            account_id=account_id, cash_balance__gte=amount
+        ).update(cash_balance=F("cash_balance") - amount)
+
+        if updated == 0:
+            account = Account.objects.filter(account_id=account_id).first()
+            if account is None:
+                raise ValueError(f"account {account_id!r} not found")
+            raise ValueError(
+                f"insufficient funds: balance is {account.cash_balance}, tried to withdraw {amount}"
+            )
+
+        account = Account.objects.get(account_id=account_id)
+        CTransaction.objects.create(
+            account_id=account,
+            txn_type=CTransaction.Transaction_Type.WITHDRAW,
+            amount=-amount,  # money out is negative
         )
 
     return _account_to_dict(account)
