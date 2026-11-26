@@ -40,3 +40,9 @@ def get_all_transactions(account_id=None, txn_type=None):
 
     transactions = transactions.order_by("-txn_time", "-txn_id")
     return [_transaction_to_dict(t) for t in transactions]
+
+
+def get_transaction(txn_id):
+    """Return one cash transaction as a dict, or None if it doesn't exist."""
+    txn = CTransaction.objects.filter(txn_id=txn_id).first()
+    return _transaction_to_dict(txn) if txn else None

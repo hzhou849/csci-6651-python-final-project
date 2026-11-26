@@ -3,7 +3,7 @@ from decimal import Decimal, InvalidOperation
 from django.db import transaction
 from django.db.models import F
 
-from polls.models import Account, CTransaction
+from polls.models import Account, CTransaction, Position
 
 
 def _account_to_dict(account):
@@ -174,3 +174,53 @@ def withdraw(account_id, amount):
         )
 
     return _account_to_dict(account)
+
+
+def delete_account(account_id):
+    """
+    Permanently delete an account together with all of its positions and
+    cash transactions, so nothing is left pointing at a missing account.
+
+    The account must have no OPEN positions: square them off first.
+    Any remaining cash_balance is deleted with the account.
+
+    Everything happens in one database transaction (all or nothing).
+
+    Args:
+        account_id: id of the account to delete.
+
+    Returns:
+        {
+            "account": <dict of the account as it was before deleting>,
+            "deleted_positions": number of positions deleted,
+            "deleted_transactions": number of cash transactions deleted,
+        }
+
+    Raises:
+        ValueError: if the account doesn't exist or still has OPEN positions
+            (nothing is deleted).
+    """
+    with transaction.atomic():
+        account = Account.objects.filter(account_id=account_id).first()
+        if account is None:
+            raise ValueError(f"account {account_id!r} not found")
+
+        positions = Position.objects.filter(account_id=account_id)
+        open_count = positions.filter(status=Position.Status.OPEN).count()
+        if open_count:
+            raise ValueError(
+                f"account {account_id!r} still has {open_count} OPEN position(s), "
+                "square them off first"
+            )
+
+        account_dict = _account_to_dict(account)
+        # Transactions first: they point at both the account and its positions.
+        deleted_transactions, _ = CTransaction.objects.filter(account_id=account_id).delete()
+        deleted_positions, _ = positions.delete()
+        account.delete()
+
+    return {
+        "account": account_dict,
+        "deleted_positions": deleted_positions,
+        "deleted_transactions": deleted_transactions,
+    }

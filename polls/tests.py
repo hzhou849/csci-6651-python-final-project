@@ -657,3 +657,411 @@ class GetPositionTest(TestCase):
     def test_missing_position_returns_none(self):
         from .services import get_position
         self.assertIsNone(get_position(999999))
+
+
+class PartialSquareOffTest(TestCase):
+
+    def setUp(self):
+        from .services import create_account
+        self.account_id = create_account("Main", "USD", initial_deposit=2000)["account_id"]
+
+    def _balance(self):
+        return Account.objects.get(account_id=self.account_id).cash_balance
+
+    def test_partial_close_of_buy_position_splits_it(self):
+        from .services import buy_stock, square_off_position
+        entry = timezone.now()
+        pos_id = buy_stock(self.account_id, "NASDAQ:AMZN", 10, 100, entry_time=entry)["position"]["position_id"]
+        self.assertEqual(self._balance(), Decimal("1000.00"))
+
+        result = square_off_position(pos_id, 120, quantity=4)
+
+        # closed piece is a NEW position with 4 shares
+        closed = result["position"]
+        self.assertNotEqual(closed["position_id"], pos_id)
+        self.assertEqual(closed["status"], "CLOSED")
+        self.assertEqual(closed["quantity"], 4)
+        self.assertEqual(closed["side"], "BUY")
+        self.assertEqual(closed["stock_id"], "NASDAQ:AMZN")
+        self.assertEqual(closed["account_id"], self.account_id)
+        self.assertEqual(closed["entry_price"], Decimal("100.00"))
+        self.assertEqual(closed["entry_time"], entry)
+        self.assertEqual(closed["square_off_price"], Decimal("120.00"))
+
+        # original keeps 6 shares and stays OPEN
+        remaining = result["remaining_position"]
+        self.assertEqual(remaining["position_id"], pos_id)
+        self.assertEqual(remaining["status"], "OPEN")
+        self.assertEqual(remaining["quantity"], 6)
+        self.assertIsNone(remaining["square_off_price"])
+
+        # cash + P&L only for the 4 closed shares
+        self.assertEqual(result["realized_pnl"], Decimal("80"))  # (120 - 100) x 4
+        self.assertEqual(result["account"]["cash_balance"], Decimal("1480.00"))
+        txn = CTransaction.objects.get(position_id=closed["position_id"])
+        self.assertEqual(txn.txn_type, "SELL")
+        self.assertEqual(txn.amount, Decimal("480"))
+
+    def test_partial_close_of_sell_position(self):
+        from .services import sell_stock, square_off_position
+        pos_id = sell_stock(self.account_id, "NASDAQ:AMZN", 10, 100)["position"]["position_id"]
+        result = square_off_position(pos_id, 90, quantity=3)
+
+        self.assertEqual(result["position"]["side"], "SELL")
+        self.assertEqual(result["position"]["quantity"], 3)
+        self.assertEqual(result["remaining_position"]["quantity"], 7)
+        self.assertEqual(result["realized_pnl"], Decimal("30"))  # (100 - 90) x 3
+        self.assertEqual(result["account"]["cash_balance"], Decimal("2730.00"))  # 2000 + 1000 - 270
+        txn = CTransaction.objects.get(position_id=result["position"]["position_id"])
+        self.assertEqual(txn.txn_type, "BUY")
+        self.assertEqual(txn.amount, Decimal("-270"))
+
+    def test_close_in_pieces_until_fully_closed(self):
+        from .services import buy_stock, get_all_positions, square_off_position
+        pos_id = buy_stock(self.account_id, "NASDAQ:AMZN", 10, 100)["position"]["position_id"]
+        square_off_position(pos_id, 110, quantity=5)
+        square_off_position(pos_id, 120, quantity=3)
+        last = square_off_position(pos_id, 130)  # no quantity = the remaining 2
+
+        self.assertEqual(last["position"]["position_id"], pos_id)
+        self.assertEqual(last["position"]["quantity"], 2)
+        self.assertEqual(last["position"]["status"], "CLOSED")
+        self.assertIsNone(last["remaining_position"])
+
+        closed = get_all_positions(status="CLOSED")
+        self.assertEqual(sorted(p["quantity"] for p in closed), [2, 3, 5])
+        self.assertEqual(get_all_positions(status="OPEN"), [])
+        # 1000 + 550 + 360 + 260
+        self.assertEqual(self._balance(), Decimal("2170.00"))
+
+    def test_balance_matches_sum_of_transactions(self):
+        from django.db.models import Sum
+        from .services import buy_stock, sell_stock, square_off_position
+        long_id = buy_stock(self.account_id, "NASDAQ:AMZN", 7, "99.99")["position"]["position_id"]
+        short_id = sell_stock(self.account_id, "NYSE:IBM", 5, "20.50")["position"]["position_id"]
+        square_off_position(long_id, "101.01", quantity=2)
+        square_off_position(short_id, "19.75", quantity=4)
+        square_off_position(long_id, "98.50")
+
+        total = CTransaction.objects.filter(account_id=self.account_id).aggregate(s=Sum("amount"))["s"]
+        self.assertEqual(total, self._balance())
+
+    def test_quantity_equal_to_position_is_a_full_close(self):
+        from .services import buy_stock, square_off_position
+        pos_id = buy_stock(self.account_id, "NASDAQ:AMZN", 10, 100)["position"]["position_id"]
+        result = square_off_position(pos_id, 110, quantity=10)
+
+        self.assertEqual(result["position"]["position_id"], pos_id)
+        self.assertEqual(result["position"]["status"], "CLOSED")
+        self.assertIsNone(result["remaining_position"])
+        self.assertEqual(Position.objects.count(), 1)
+
+    def test_too_many_shares_raises_and_saves_nothing(self):
+        from .services import buy_stock, square_off_position
+        pos_id = buy_stock(self.account_id, "NASDAQ:AMZN", 10, 100)["position"]["position_id"]
+        with self.assertRaisesRegex(ValueError, "only has 10"):
+            square_off_position(pos_id, 110, quantity=11)
+
+        pos = Position.objects.get(position_id=pos_id)
+        self.assertEqual((pos.status, pos.quantity), ("OPEN", 10))
+        self.assertEqual(Position.objects.count(), 1)
+        self.assertEqual(self._balance(), Decimal("1000.00"))
+
+    def test_invalid_quantity_raises(self):
+        from .services import buy_stock, square_off_position
+        pos_id = buy_stock(self.account_id, "NASDAQ:AMZN", 10, 100)["position"]["position_id"]
+        for quantity in [0, -1, 2.5, "abc", True]:
+            with self.subTest(quantity=quantity):
+                with self.assertRaises(ValueError):
+                    square_off_position(pos_id, 110, quantity=quantity)
+        self.assertEqual(Position.objects.get(position_id=pos_id).quantity, 10)
+        self.assertEqual(Position.objects.count(), 1)
+
+    def test_partial_short_without_enough_cash_saves_nothing(self):
+        from .services import sell_stock, square_off_position, withdraw
+        pos_id = sell_stock(self.account_id, "NASDAQ:AMZN", 10, 100)["position"]["position_id"]
+        withdraw(self.account_id, 2900)  # balance now 100.00
+
+        with self.assertRaisesRegex(ValueError, "insufficient funds"):
+            square_off_position(pos_id, 50, quantity=3)  # needs 150
+
+        pos = Position.objects.get(position_id=pos_id)
+        self.assertEqual((pos.status, pos.quantity), ("OPEN", 10))
+        self.assertEqual(Position.objects.count(), 1)
+        self.assertEqual(self._balance(), Decimal("100.00"))
+
+    def test_partial_close_on_closed_position_raises(self):
+        from .services import buy_stock, square_off_position
+        pos_id = buy_stock(self.account_id, "NASDAQ:AMZN", 10, 100)["position"]["position_id"]
+        square_off_position(pos_id, 110)
+        with self.assertRaisesRegex(ValueError, "already closed"):
+            square_off_position(pos_id, 110, quantity=1)
+        self.assertEqual(Position.objects.count(), 1)
+
+
+class GetAllPositionsStockFilterTest(TestCase):
+
+    def setUp(self):
+        from .services import buy_stock, create_account, sell_stock, square_off_position
+        self.account_id = create_account("Main", "USD", initial_deposit=5000)["account_id"]
+        self.amzn_open = buy_stock(self.account_id, "NASDAQ:AMZN", 1, 100)["position"]["position_id"]
+        amzn_closed = buy_stock(self.account_id, "NASDAQ:AMZN", 1, 100)["position"]["position_id"]
+        square_off_position(amzn_closed, 110)
+        self.amzn_closed = amzn_closed
+        sell_stock(self.account_id, "NYSE:IBM", 1, 50)
+
+    def test_filter_by_stock(self):
+        from .services import get_all_positions
+        amzn = get_all_positions(stock_id="NASDAQ:AMZN")
+        self.assertEqual(sorted(p["position_id"] for p in amzn), sorted([self.amzn_open, self.amzn_closed]))
+        self.assertTrue(all(p["stock_id"] == "NASDAQ:AMZN" for p in amzn))
+
+    def test_stock_filter_is_case_insensitive(self):
+        from .services import get_all_positions
+        self.assertEqual(len(get_all_positions(stock_id=" nasdaq:amzn ")), 2)
+
+    def test_open_amzn_positions(self):
+        from .services import get_all_positions
+        result = get_all_positions(status="OPEN", stock_id="NASDAQ:AMZN")
+        self.assertEqual([p["position_id"] for p in result], [self.amzn_open])
+
+    def test_stock_with_no_positions_returns_empty(self):
+        from .services import get_all_positions
+        self.assertEqual(get_all_positions(stock_id="NYSE:GE"), [])
+
+    def test_bad_stock_id_raises(self):
+        from .services import get_all_positions
+        with self.assertRaises(ValueError):
+            get_all_positions(stock_id="AMZN")
+
+
+class GetTransactionTest(TestCase):
+
+    def test_returns_transaction(self):
+        from .services import buy_stock, create_account, get_all_transactions, get_transaction
+        account_id = create_account("Main", "USD", initial_deposit=500)["account_id"]
+        pos_id = buy_stock(account_id, "NASDAQ:AMZN", 2, 100)["position"]["position_id"]
+        buy_txn = get_all_transactions(txn_type="BUY")[0]
+
+        txn = get_transaction(buy_txn["txn_id"])
+        self.assertEqual(txn, buy_txn)
+        self.assertEqual(txn["account_id"], account_id)
+        self.assertEqual(txn["position_id"], pos_id)
+        self.assertEqual(txn["amount"], Decimal("-200"))
+
+    def test_missing_transaction_returns_none(self):
+        from .services import get_transaction
+        self.assertIsNone(get_transaction(999999))
+
+
+class DeleteAccountTest(TestCase):
+
+    def setUp(self):
+        from .services import create_account
+        self.account_id = create_account("Main", "USD", initial_deposit=1000)["account_id"]
+        self.other_id = create_account("Other", "USD", initial_deposit=300)["account_id"]
+
+    def test_deletes_account_with_its_positions_and_transactions(self):
+        from .services import buy_stock, delete_account, deposit, get_account, square_off_position
+        deposit(self.account_id, 50)
+        pos_id = buy_stock(self.account_id, "NASDAQ:AMZN", 2, 100)["position"]["position_id"]
+        square_off_position(pos_id, 120, quantity=1)
+        square_off_position(pos_id, 130)
+
+        result = delete_account(self.account_id)
+
+        self.assertEqual(result["account"]["account_name"], "Main")
+        self.assertEqual(result["deleted_positions"], 2)       # split by the partial close
+        self.assertEqual(result["deleted_transactions"], 5)    # 2 deposits, 1 buy, 2 sells
+        self.assertIsNone(get_account(self.account_id))
+        self.assertFalse(Position.objects.filter(account_id=self.account_id).exists())
+        # nothing left without an account
+        self.assertFalse(Position.objects.filter(account_id__isnull=True).exists())
+        self.assertFalse(CTransaction.objects.filter(account_id__isnull=True).exists())
+
+    def test_other_accounts_and_stocks_are_untouched(self):
+        from .services import buy_stock, delete_account
+        buy_stock(self.other_id, "NASDAQ:AMZN", 1, 100)
+        delete_account(self.account_id)
+
+        other = Account.objects.get(account_id=self.other_id)
+        self.assertEqual(other.cash_balance, Decimal("200.00"))
+        self.assertEqual(Position.objects.filter(account_id=self.other_id).count(), 1)
+        self.assertEqual(CTransaction.objects.filter(account_id=self.other_id).count(), 2)
+        self.assertTrue(Stock.objects.filter(stock_id="NASDAQ:AMZN").exists())
+
+    def test_refuses_while_positions_are_open_and_deletes_nothing(self):
+        from .services import buy_stock, delete_account
+        buy_stock(self.account_id, "NASDAQ:AMZN", 1, 100)
+
+        with self.assertRaisesRegex(ValueError, "1 OPEN position"):
+            delete_account(self.account_id)
+
+        self.assertTrue(Account.objects.filter(account_id=self.account_id).exists())
+        self.assertEqual(Position.objects.filter(account_id=self.account_id).count(), 1)
+        self.assertEqual(CTransaction.objects.filter(account_id=self.account_id).count(), 2)
+
+    def test_unknown_account_raises(self):
+        from .services import delete_account
+        with self.assertRaisesRegex(ValueError, "not found"):
+            delete_account(999999)
+        self.assertEqual(Account.objects.count(), 2)
+
+
+class GetRealizedPnlTest(TestCase):
+
+    def setUp(self):
+        from .services import create_account
+        self.account_id = create_account("Main", "USD", initial_deposit=5000)["account_id"]
+        self.other_id = create_account("Other", "USD", initial_deposit=5000)["account_id"]
+
+    def test_no_closed_positions_is_zero(self):
+        from .services import buy_stock, get_realized_pnl
+        self.assertEqual(get_realized_pnl(self.account_id), Decimal("0.00"))
+        buy_stock(self.account_id, "NASDAQ:AMZN", 5, 100)  # still OPEN, not counted
+        self.assertEqual(get_realized_pnl(self.account_id), Decimal("0.00"))
+
+    def test_adds_up_buy_and_sell_profits_and_losses(self):
+        from .services import buy_stock, get_realized_pnl, sell_stock, square_off_position
+        long_win = buy_stock(self.account_id, "NASDAQ:AMZN", 2, 100)["position"]["position_id"]
+        long_loss = buy_stock(self.account_id, "NASDAQ:AMZN", 3, "50.50")["position"]["position_id"]
+        short_win = sell_stock(self.account_id, "NYSE:IBM", 4, 20)["position"]["position_id"]
+        short_loss = sell_stock(self.account_id, "NYSE:IBM", 1, 10)["position"]["position_id"]
+        square_off_position(long_win, "130.25")   # +60.50
+        square_off_position(long_loss, "40.00")   # -31.50
+        square_off_position(short_win, "15.10")   # +19.60
+        square_off_position(short_loss, "12.00")  # -2.00
+
+        self.assertEqual(get_realized_pnl(self.account_id), Decimal("46.60"))
+
+    def test_matches_sum_of_square_off_results(self):
+        from .services import buy_stock, get_realized_pnl, sell_stock, square_off_position
+        pos = buy_stock(self.account_id, "NASDAQ:AMZN", 10, "99.99")["position"]["position_id"]
+        short = sell_stock(self.account_id, "NYSE:IBM", 6, "20.01")["position"]["position_id"]
+        results = [
+            square_off_position(pos, "101.11", quantity=3),
+            square_off_position(short, "19.99", quantity=2),
+            square_off_position(pos, "97.77"),
+        ]
+        expected = sum(r["realized_pnl"] for r in results)
+        self.assertEqual(get_realized_pnl(self.account_id), expected)
+
+    def test_only_counts_this_account(self):
+        from .services import buy_stock, get_realized_pnl, square_off_position
+        mine = buy_stock(self.account_id, "NASDAQ:AMZN", 1, 100)["position"]["position_id"]
+        theirs = buy_stock(self.other_id, "NASDAQ:AMZN", 1, 100)["position"]["position_id"]
+        square_off_position(mine, 110)
+        square_off_position(theirs, 50)
+
+        self.assertEqual(get_realized_pnl(self.account_id), Decimal("10.00"))
+        self.assertEqual(get_realized_pnl(self.other_id), Decimal("-50.00"))
+
+    def test_unknown_account_raises(self):
+        from .services import get_realized_pnl
+        with self.assertRaisesRegex(ValueError, "not found"):
+            get_realized_pnl(999999)
+
+
+class RealizedPnlByPeriodTest(TestCase):
+    """Positions closed at fixed past dates, counted back from a fixed 'now'."""
+
+    def setUp(self):
+        from datetime import datetime, timezone as dt_timezone
+        from .services import create_account
+        self.utc = dt_timezone.utc
+        self.now = datetime(2026, 11, 25, 12, 0, tzinfo=self.utc)
+        self.account_id = create_account("Main", "USD", initial_deposit=100000)["account_id"]
+
+        # (square-off date, P&L): bought 1 share at 100, sold at 100 + pnl
+        self.closes = [
+            (datetime(2026, 11, 20, tzinfo=self.utc), 1),     # 5 days ago
+            (datetime(2026, 9, 1, tzinfo=self.utc), 10),      # ~3 months ago (inside 3M)
+            (datetime(2026, 7, 1, tzinfo=self.utc), -50),     # ~5 months ago
+            (datetime(2026, 1, 15, tzinfo=self.utc), 1000),   # this year, ~10 months ago
+            (datetime(2025, 12, 1, tzinfo=self.utc), 10000),  # last year, inside 1Y
+            (datetime(2024, 6, 1, tzinfo=self.utc), 100000),  # long ago
+        ]
+        for when, pnl in self.closes:
+            self._close_one(when, 100 + pnl)
+
+    def _close_one(self, square_off_time, sell_price):
+        from datetime import timedelta
+        from .services import buy_stock, square_off_position
+        pos_id = buy_stock(
+            self.account_id, "NASDAQ:AMZN", 1, 100,
+            entry_time=square_off_time - timedelta(days=1),
+        )["position"]["position_id"]
+        square_off_position(pos_id, sell_price, square_off_time=square_off_time)
+
+    def test_all_periods(self):
+        from .services import get_realized_pnl_by_period
+        result = get_realized_pnl_by_period(self.account_id, now=self.now)
+        self.assertEqual(result, {
+            "1M": Decimal("1.00"),
+            "3M": Decimal("11.00"),
+            "6M": Decimal("-39.00"),
+            "1Y": Decimal("10961.00"),
+            "YTD": Decimal("961.00"),
+            "ALL": Decimal("110961.00"),
+        })
+
+    def test_ignores_open_positions_and_other_accounts(self):
+        from .services import buy_stock, create_account, get_realized_pnl_by_period
+        buy_stock(self.account_id, "NASDAQ:AMZN", 1, 100)  # still OPEN
+        other_id = create_account("Other", "USD", initial_deposit=1000)["account_id"]
+        self.assertEqual(
+            get_realized_pnl_by_period(other_id, now=self.now),
+            {k: Decimal("0.00") for k in ["1M", "3M", "6M", "1Y", "YTD", "ALL"]},
+        )
+        self.assertEqual(get_realized_pnl_by_period(self.account_id, now=self.now)["ALL"],
+                         Decimal("110961.00"))
+
+    def test_period_edge_is_included(self):
+        from datetime import datetime
+        from .services import get_realized_pnl_by_period
+        # exactly 3 months before now counts in 3M
+        self._close_one(datetime(2026, 8, 25, 12, 0, tzinfo=self.utc), 105)
+        self.assertEqual(get_realized_pnl_by_period(self.account_id, now=self.now)["3M"],
+                         Decimal("16.00"))
+
+    def test_defaults_to_now(self):
+        from .services import get_realized_pnl_by_period
+        self.assertEqual(set(get_realized_pnl_by_period(self.account_id)),
+                         {"1M", "3M", "6M", "1Y", "YTD", "ALL"})
+
+    def test_unknown_account_and_bad_now_raise(self):
+        from .services import get_realized_pnl_by_period
+        with self.assertRaisesRegex(ValueError, "not found"):
+            get_realized_pnl_by_period(999999)
+        with self.assertRaises(ValueError):
+            get_realized_pnl_by_period(self.account_id, now="2026-11-25")
+
+    def test_get_realized_pnl_with_since_and_until(self):
+        from datetime import datetime
+        from .services import get_realized_pnl
+        since = datetime(2026, 1, 1, tzinfo=self.utc)
+        until = datetime(2026, 8, 1, tzinfo=self.utc)
+        self.assertEqual(get_realized_pnl(self.account_id, since=since), Decimal("961.00"))
+        self.assertEqual(get_realized_pnl(self.account_id, until=until), Decimal("110950.00"))
+        self.assertEqual(get_realized_pnl(self.account_id, since=since, until=until), Decimal("950.00"))
+        with self.assertRaises(ValueError):
+            get_realized_pnl(self.account_id, since="2026-01-01")
+
+
+class MonthsAgoTest(TestCase):
+
+    def test_months_ago(self):
+        from datetime import datetime, timezone as dt_timezone
+        from .services.position_service import _months_ago
+        utc = dt_timezone.utc
+        self.assertEqual(_months_ago(datetime(2026, 11, 25, 9, tzinfo=utc), 3),
+                         datetime(2026, 8, 25, 9, tzinfo=utc))
+        self.assertEqual(_months_ago(datetime(2026, 2, 10, tzinfo=utc), 12),
+                         datetime(2025, 2, 10, tzinfo=utc))
+        self.assertEqual(_months_ago(datetime(2026, 3, 15, tzinfo=utc), 6),
+                         datetime(2025, 9, 15, tzinfo=utc))
+        # day clamped to the shorter month
+        self.assertEqual(_months_ago(datetime(2026, 5, 31, tzinfo=utc), 3),
+                         datetime(2026, 2, 28, tzinfo=utc))
+        self.assertEqual(_months_ago(datetime(2024, 5, 31, tzinfo=utc), 3),
+                         datetime(2024, 2, 29, tzinfo=utc))
