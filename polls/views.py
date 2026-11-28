@@ -53,16 +53,7 @@ def signup(request):
 
         # You can add your logic to create a new user here
         if password == confirm_password:
-            user = User.objects.create_user(username=username, email=email, password=password)
-    
-            ###### Account Services Question ####
-            # buy_stock(user.id, "AMZN", 3, 150.13)
-            # buy_stock(user.id, "NVDA", 10, 168.50)
-            # buy_stock(user.id, "CHWY", 5, 168.50)
-            # buy_stock(user.id, "DVN", 9, 168.50)
-            # buy_stock(user.id, "CLF", 8, 168.50)
-            # buy_stock(user.id, "AMD", 5, 168.50) 
-
+            User.objects.create_user(username=username, email=email, password=password)
             return redirect('index')  # Redirect to the login page after successful signup
 
     data = {
