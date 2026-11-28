@@ -1,0 +1,105 @@
+{% extends "base.html" %}
+
+{% block head %}
+
+{% endblock %}
+
+
+{% block content %}
+<div class="row">
+    <div class="col-md-6 card">
+        <h2>My Portfolio</h2>
+        <div class="card">
+            <div id="portfolio-chart"></div>
+        </div>
+    </div>
+    <div class="col-md-6 card">
+        <h2>Missing Sectors</h2>
+        <div class="card">
+            <ul id="missing-sectors" class="list-group">
+            </ul>
+        </div>
+</div>
+{% endblock %} 
+
+
+{% block javascript %}
+<script>
+const data = [
+    { name: "Tech", value: 35 },
+    { name: "Medical", value: 20 },
+    { name: "Materials", value: 20 },
+    { name: "Energy", value: 20 },
+    { name: "Financial", value: 5 },
+];
+
+const lacking_fields = [
+    { name: "Utilities", value: 0 },
+    { name: "Transportation", value: 0 },
+    { name: "Consumer", value: 0 },
+    { name: "Industrial", value: 0 },
+    { name: "Real Estate", value: 0 },
+    { name: "Entertainment", value: 0 },
+    { name: "Retail", value: 0 },
+    { name: "Agriculture", value: 0 },
+    { name: "Education", value: 0 },
+    { name: "Communication", value: 0 },
+];
+
+lacking_fields.forEach(field => {
+  $("#missing-sectors").append(`<li class="list-group-item">${field.name} | ${field.value}%</li>`);
+});
+
+const width = 400;
+const height = 400;
+const radius = Math.min(width, height) / 2;
+
+const svg = d3.select("#portfolio-chart")
+    .append("svg")
+    .attr("width", width)
+    .attr("height", height)
+    .attr("viewBox", [-width / 2, -height / 2, width, height]);
+
+// Give zero values a small visual weight (e.g., 1.5% of total) so a sliver renders
+const total = d3.sum(data, d => d.value);
+const minVisualValue = total > 0 ? total * 0.015 : 1;
+
+const pie = d3.pie()
+    .sort(null)
+    .value(d => d.value > 0 ? d.value : minVisualValue);
+
+const arc = d3.arc()
+    .innerRadius(radius * 0.5)
+    .outerRadius(radius - 10)
+    .padAngle(0.02);
+
+const color = d3.scaleOrdinal()
+    .domain(data.map(d => d.name))
+    .range(d3.schemeTableau10);
+
+const arcs = pie(data);
+
+// 1. Draw the slices
+svg.append("g")
+    .selectAll("path")
+    .data(arcs)
+    .join("path")
+    .attr("fill", d => color(d.data.name))
+    .attr("d", arc);
+
+// 2. Draw labels directly on the slices
+svg.append("g")
+    .attr("text-anchor", "middle")
+    .selectAll("text")
+    .data(arcs)
+    .join("text")
+    .attr("transform", d => `translate(${arc.centroid(d)})`)
+    .attr("dy", "0.35em")
+    .style("font-size", "12px")
+    .style("font-weight", "600")
+    .style("fill", "#fff")
+    .text(d => `${d.data.name}: ${d.data.value}%`); // Uses original value (0)
+
+
+</script>
+{% endblock %}

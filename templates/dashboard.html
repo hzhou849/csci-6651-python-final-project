@@ -1,0 +1,180 @@
+{% extends "base.html" %}
+
+{% block head %}
+
+{% endblock %}
+
+
+{% block content %}
+<div class="row">
+    <div class="col-md-12">
+        <h2>Invested Balance: ${{ invested_balance }}</h2>
+        
+    </div>
+
+    <div class="col-md-8 card">
+        <div id="portfolio-chart"></div>
+    </div>
+    
+    <div class="col-md-4 card align-items-center">            
+        <button class="btn btn-primary m-4 w-25" onclick="">1D</button>
+        <button class="btn btn-primary m-4 w-25" onclick="">1W</button>
+        <button class="btn btn-primary m-4 w-25" onclick="">1M</button>
+        <button class="btn btn-primary m-4 w-25" onclick="">3M</button>
+        <button class="btn btn-primary m-4 w-25" onclick="">6M</button>
+        <button class="btn btn-primary m-4 w-25" onclick="">1Y</button>
+    </div>
+</div>
+
+<div class="row">
+    <div class="col-md-12">
+        <h2>My Holdings</h2>
+    </div>
+    <div class="col-md-12 card">
+        <table class="table table-striped">
+            <thead>
+                <tr>
+                    <th>Symbol</th>
+                    <th>Shares</th>
+                    <th>Avg. Price</th>
+                    <th>Total Value</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for holding in holdings %}
+                <tr>
+                    <td>{{ holding.symbol }}</td>
+                    <td>{{ holding.shares }}</td>
+                    <td>${{ holding.price }}</td>
+                    <td>${{ holding.total_value }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    
+</div>
+
+<div class="row g-3">
+    <div class="col-md-12">
+        <h2>My News</h2ß>
+    </div>
+    <div class="col-md-6 card">
+        <h4>My Transactions</h4>
+        <p>Lorem Ipsum</p>
+    </div>
+    <div class="col-md-6 card">
+        <h4>My Transactions</h4>
+        <p>Lorem Ipsum</p>
+    </div>
+    <div class="col-md-6 card">
+        <h4>My Transactions</h4>
+        <p>Lorem Ipsum</p>
+    </div>
+    <div class="col-md-6 card">
+        <h4>My Transactions</h4>
+        <p>Lorem Ipsum</p>
+    </div>
+    <div class="col-md-6 card">
+        <h4>My Transactions</h4>
+        <p>Lorem Ipsum</p>
+    </div>
+    <div class="col-md-6 card">
+        <h4>Read More...</h4>
+    </div>
+</div>
+
+<div class="row">
+    <div class="col-md-6 card">
+        <h2>My Transactions</h2>
+    </div>
+{% endblock %}
+
+
+{% block javascript %}
+<script>
+
+const width = 400;
+const height = 400;
+const margin = { top: 20, right: 30, bottom: 30, left: 40 };
+
+const data = [
+  { date: new Date("2026-01-01"), value: 120 },
+  { date: new Date("2026-02-01"), value: 210 },
+  { date: new Date("2026-03-01"), value: 175 },
+  { date: new Date("2026-04-01"), value: 290 },
+  { date: new Date("2026-05-01"), value: 250 },
+  { date: new Date("2026-06-01"), value: 300 },
+  { date: new Date("2026-07-01"), value: 400 },
+
+];
+
+
+   const svg = d3
+      .select("#portfolio-chart")
+      .append("svg")
+      .attr("width", width + margin.left + margin.right)
+      .attr("height", height + margin.top + margin.bottom)
+      .append("g")
+      .attr("transform", `translate(${margin.left},${margin.top})`);
+
+    const x = d3
+      .scaleTime()
+      .domain(d3.extent(data, (d) => d.date))
+      .range([0, width]);
+
+    const y = d3
+      .scaleLinear()
+      .domain([0, d3.max(data, (d) => d.value) * 1.1])
+      .nice()
+      .range([height, 0]);
+
+    // 1. Area generator (baseline y0 at bottom of plot, topline y1 at value)
+    const area = d3
+      .area()
+      .x((d) => x(d.date))
+      .y0(height)
+      .y1((d) => y(d.value));
+
+    // 2. Line generator for crisp top stroke
+    const line = d3
+      .line()
+      .x((d) => x(d.date))
+      .y((d) => y(d.value));
+
+    // Axes
+    svg
+      .append("g")
+      .attr("transform", `translate(0,${height})`)
+      .call(d3.axisBottom(x).ticks(d3.timeMonth.every(1)).tickFormat(d3.timeFormat("%b")));
+
+    svg.append("g").call(d3.axisLeft(y));
+
+    // Draw shaded area first
+    svg
+      .append("path")
+      .datum(data)
+      .attr("fill", "#69b3a2")
+      .attr("fill-opacity", 0.35)
+      .attr("d", area);
+
+    // Draw line on top
+    svg
+      .append("path")
+      .datum(data)
+      .attr("fill", "none")
+      .attr("stroke", "#2b8a78")
+      .attr("stroke-width", 2)
+      .attr("d", line);
+
+    // Optional data points
+    svg
+      .selectAll("circle")
+      .data(data)
+      .join("circle")
+      .attr("cx", (d) => x(d.date))
+      .attr("cy", (d) => y(d.value))
+      .attr("r", 3.5)
+      .attr("fill", "#2b8a78");
+</script>
+{% endblock %}
