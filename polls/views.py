@@ -1,8 +1,8 @@
-from django.shortcuts import render
-
-# Create your views here.
-
+from django.shortcuts import render, redirect
 from django.http import HttpResponse
+from django.contrib.auth import authenticate, login, logout
+from django.contrib.auth.decorators import login_required, user_passes_test
+from django.contrib.auth.models import User
 
 
 # Modules for yfinance and stock analyzer tools
@@ -15,7 +15,77 @@ from config.logger import get_logger
 logger = get_logger(__name__)
 
 def index(request):
-    return HttpResponse("test")
+    if request.user.is_authenticated:
+        return redirect('dashboard')  # Redirect to the dashboard if the user is already logged in
+    
+    if request.method == 'POST':
+        # Handle the form submission here
+        username = request.POST.get('username')
+        password = request.POST.get('password')
+
+        # You can add your logic to authenticate the user here
+        user = authenticate(username=username, password=password)
+        if user is not None:
+            # A backend authenticated the credentials
+            login(request, user)
+            return redirect('dashboard')  # Redirect to the dashboard page after successful login
+
+    data = {
+        'title': 'Login'
+    }
+
+    return render(request, 'index.html', data)
+
+
+def signup(request):
+    if request.user.is_authenticated:
+        return redirect('dashboard')  # Redirect to the dashboard if the user is already logged in
+    
+    if request.method == 'POST':
+        # Handle the form submission here
+        username = request.POST.get('username')
+        password = request.POST.get('password')
+        email = request.POST.get('email')
+        confirm_password = request.POST.get('confirm')
+
+        # You can add your logic to create a new user here
+        if password == confirm_password:
+            User.objects.create_user(username=username, email=email, password=password)
+            return redirect('index')  # Redirect to the login page after successful signup
+
+    data = {
+        'title': 'Sign Up'
+    }
+
+    return render(request, 'signup.html', data)
+
+
+def logout_view(request):
+    # Log out the user
+    logout(request)
+    return redirect('index')  # Redirect to the login page after logout
+
+
+@login_required(login_url="/")
+def dashboard(request):
+
+
+    data = {
+        'title': 'Dashboard'
+    }
+
+    return render(request, 'dashboard.html', data)
+
+
+@login_required(login_url="/")
+def diversity(request):
+
+
+    data = {
+        'title': 'Diversity'
+    }
+
+    return render(request, 'diversity.html', data)
 
 
 def ex_trade_service(request):
