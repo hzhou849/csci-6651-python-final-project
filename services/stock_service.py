@@ -6,7 +6,11 @@ file: stock_service.py
 
 Stock service class to retrive stock information form yFinance
 
+
+
 """
+
+
 
 import re
 import yfinance as yf
@@ -58,6 +62,10 @@ class StockService:
             raise InvalidTickerError("Invalid ticker symbol format")
 
         self.stock = yf.Ticker(self.ticker)
+
+
+    def get_current_price(self):
+        return self.stock.fast_info["last_price"]
     
 
 
@@ -97,19 +105,46 @@ class StockService:
 
         info = self.stock.get_info()
 
-        pass
+        # for keys in sorted(info.keys()):
+        #     print(f"keys: {keys}")
 
+        # return {
+        #     "ticker": self.ticker,
+        #     "name" :
+        # }
 
-    def some_func( arg1:int, arg2:str...argX:any) -> <return_type>:
+    def key_statistics(self) -> dict:
         """
-        Description of what you want this fucntion to do
+        Retrieves keys stats for the stock
+        Market cap, Day-high, 52 week high, P/E Ratio, dividend yield, open_price, avg volume, volume
+        
+        Returns:
+            dict with key stats
         """
+
+        info = self.stock.get_info()
+        
+
+        return {
+            "marketCap" : print(f"{info.get("marketCap"):,.0f}"),
+            "peRatio" : round(info.get("trailingPE"), 2),
+            "dividendYield": info.get("dividendYield"), 
+            "averageVolume": info.get("averageVolume"),
+            "highToday": info.get("dayHigh"),
+            "lowToday" : info.get("dayLow"),
+            "OpenPrice": info.get("open"),
+            "volume" : info.get("volume"),
+            "52High" : round(self.stock.fast_info.get("yearHigh"),2),
+            "52Low" : round(self.stock.fast_info.get("yearLow"),2)
+        }
+
 
 
 
     def get_latest_news(self, count:int) ->list[dict[str, any]]:
         """
-        Retrieves the latest news of this stock 
+        Retrieves the latest news of this stock.
+        Add /remove from the desired fields as needed
 
         Args:
             count: the number of news items to return
@@ -117,7 +152,23 @@ class StockService:
         Returns: 
             list of news(dict) items
         """
-        pass
+        desired_fields = {"id",  "title", "summary", "pubDate", "thumbnail"}
+
+        filtered_news = []
+        for item in self.stock.get_news(count):
+            temp_item={}
+            for d_key in desired_fields:
+                if d_key in item["content"]:
+                    # adds dict key  = value of d_key
+                    temp_item[d_key] = item["content"][d_key]
+            filtered_news.append(temp_item)
+        
+        # filtered_news=[ 
+        #   { key : item["content"][key] for key in desired_fields if key in item["content"]} 
+        #   for item in self.stock.get_news(count) 
+        # ]
+
+        return filtered_news    
 
 
 # TODO: Remove this when ready to submit project
@@ -126,25 +177,25 @@ def tester():
     Quick example of how to use this class
     """
 
-    stock = StockService("AAPL")
+    stock = StockService("NVDA")
     history = stock.get_history(HistoryPeriod.DAYS_1)
 
     print(stock)
 
-    # print("Data type")
-    # print(type(history))
+    print("Data type")
+    print(type(history))
 
-    # print("First five rows")
-    # print(history.head())
+    print("First five rows")
+    print(history.head())
 
-    # print("Column names")
-    # print(history.columns)
+    print("Column names")
+    print(history.columns)
 
-    # print("Number of rows")
-    # print(len(history))
+    print("Number of rows")
+    print(len(history))
 
-    # print("Latest available records")
-    # print(history.tail(1))
+    print("Latest available records")
+    print(history.tail(1))
 
     print("closing price column")
     print(f"latest close: {history["Close"].iloc[-1]:.2f}")
@@ -153,5 +204,20 @@ def tester():
     print ("\nFull history print")
     print(history)
 
+    filtered = stock.get_latest_news(3)
+    # print(filtered)
 
-tester()
+    print("Test latest news:\n")
+    for item in filtered:
+        print("\n\n***************************************************************************************" )
+        for key, value in item.items():
+            print(f"{key} : {value}\n")
+
+
+    print(f"Latest price: {stock.get_current_price()}")
+    # print(f"Get company info: {stock.get_comapny_info()}")
+    print(f"get key statistics: {stock.key_statistics()}")
+    
+
+
+# tester()
