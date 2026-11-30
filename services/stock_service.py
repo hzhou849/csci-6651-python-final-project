@@ -46,7 +46,7 @@ class HistoryPeriod(StrEnum):
 
 
 # --- Class ---
-class StockService:
+class yFinService:
     """
     Stock service interface class to retrieve stock data from yFinance
 
@@ -171,13 +171,34 @@ class StockService:
         return filtered_news    
 
 
+    def get_sector(ticker:str) -> str:
+        """
+        Get the sector of specified stock ticker
+
+        Args: 
+            ticker: Ticker symbol of stock 
+
+        Returns: 
+            String of sector for this stock
+        """
+
+        return yf.Ticker(ticker).info.get("sector")
+
+
+
+
+        
+
+
+
+
 # TODO: Remove this when ready to submit project
 def tester():
     """
     Quick example of how to use this class
     """
 
-    stock = StockService("NVDA")
+    stock = yFinService("NVDA")
     history = stock.get_history(HistoryPeriod.DAYS_1)
 
     print(stock)
@@ -217,7 +238,12 @@ def tester():
     print(f"Latest price: {stock.get_current_price()}")
     # print(f"Get company info: {stock.get_comapny_info()}")
     print(f"get key statistics: {stock.key_statistics()}")
-    
 
+ 
 
+<<<<<<< HEAD
 # tester()
+=======
+# Test driver
+# tester()
+>>>>>>> 6fed644 (feature/add-stock-service-class-interface)
