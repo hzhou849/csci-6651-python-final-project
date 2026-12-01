@@ -2,78 +2,67 @@ import re
 
 from polls.models import Stock
 
-# EXCHANGE:TICKER, e.g. NASDAQ:AMZN, NYSE:BRK.B
-_STOCK_ID_PATTERN = re.compile(r"^([A-Z]{1,10}):([A-Z0-9][A-Z0-9.\-]{0,9})$")
+# A ticker like AMZN, BRK.B or BF-B: up to 10 letters / digits / "." / "-".
+_TICKER_PATTERN = re.compile(r"^[A-Z0-9][A-Z0-9.\-]{0,9}$")
 
 
 def _stock_to_dict(stock):
     """Turn a Stock row into a plain dict"""
     return {
-        "stock_id": stock.stock_id,
-        "exchange": stock.exchange,
-        "ticker": stock.ticker,
+        "ticker_id": stock.ticker_id,      # e.g. "AMZN"
         "stock_name": stock.stock_name,
     }
 
 
-def _parse_stock_id(stock_id):
+def _parse_ticker(ticker_id):
     """
-    Check stock_id looks like EXCHANGE:TICKER and split it.
-
-    Returns:
-        (stock_id, exchange, ticker), all uppercase.
+    Check ticker_id looks like a ticker (e.g. "AMZN") and return it uppercase.
 
     Raises:
-        ValueError: if stock_id is not in EXCHANGE:TICKER form.
+        ValueError: if ticker_id is not a valid ticker.
     """
-    cleaned = (stock_id or "").strip().upper()
-    match = _STOCK_ID_PATTERN.match(cleaned)
-    if match is None or len(cleaned) > 20:
-        raise ValueError(f"stock_id must look like 'NASDAQ:AMZN', got {stock_id!r}")
-    exchange, ticker = match.groups()
-    return cleaned, exchange, ticker
+    cleaned = ticker_id.strip().upper() if isinstance(ticker_id, str) else ""
+    if not _TICKER_PATTERN.match(cleaned):
+        raise ValueError(f"ticker_id must look like 'AMZN', got {ticker_id!r}")
+    return cleaned
 
 
 def get_all_stocks():
-    """Return every stock as a list of dicts, sorted by stock_id."""
-    return [_stock_to_dict(s) for s in Stock.objects.order_by("stock_id")]
+    """Return every stock as a list of dicts, sorted by ticker_id."""
+    return [_stock_to_dict(s) for s in Stock.objects.order_by("ticker_id")]
 
 
-def get_stock(stock_id):
+def get_stock(ticker_id):
     """
     Return one stock as a dict, or None if it isn't in the database.
 
     Raises:
-        ValueError: if stock_id is not in EXCHANGE:TICKER form.
+        ValueError: if ticker_id is not a valid ticker.
     """
-    stock_id, _, _ = _parse_stock_id(stock_id)
-    stock = Stock.objects.filter(stock_id=stock_id).first()
+    stock = Stock.objects.filter(ticker_id=_parse_ticker(ticker_id)).first()
     return _stock_to_dict(stock) if stock else None
 
 
-def get_or_create_stock(stock_id, stock_name=None):
+def get_or_create_stock(ticker_id, stock_name=None):
     """
     Return the stock as a dict, adding it to the database first if it's new.
 
-    exchange and ticker are taken from stock_id ("NASDAQ:AMZN" gives
-    exchange "NASDAQ", ticker "AMZN").
-
     Args:
-        stock_id: "EXCHANGE:TICKER", e.g. "NASDAQ:AMZN" (case doesn't matter).
+        ticker_id: e.g. "AMZN" (case doesn't matter).
         stock_name: optional, e.g. "Amazon.com, Inc.". Only used when the stock
             is new; defaults to the ticker if not given.
 
     Raises:
-        ValueError: if stock_id or stock_name is invalid.
+        ValueError: if ticker_id or stock_name is invalid.
     """
-    stock_id, exchange, ticker = _parse_stock_id(stock_id)
+    ticker_id = _parse_ticker(ticker_id)
 
-    stock_name = (stock_name or "").strip() or ticker
+    stock_name = (stock_name or "").strip() or ticker_id
     if len(stock_name) > 255:
         raise ValueError("stock_name must be at most 255 characters")
 
     stock, _ = Stock.objects.get_or_create(
-        stock_id=stock_id,
-        defaults={"exchange": exchange, "ticker": ticker, "stock_name": stock_name},
+        ticker_id=ticker_id,
+        defaults={"stock_name": stock_name},
     )
     return _stock_to_dict(stock)

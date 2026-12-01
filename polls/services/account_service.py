@@ -11,7 +11,6 @@ def _account_to_dict(account):
     return {
         "account_id": account.account_id,
         "account_name": account.account_name,
-        "currency": account.currency,
         "created_at": account.created_at,
         "cash_balance": account.cash_balance,
     }
@@ -31,7 +30,7 @@ def _to_money(value, field_name):
         raise ValueError(f"{field_name} must be a number, got {value!r}")
     if not amount.is_finite():
         raise ValueError(f"{field_name} must be a number, got {value!r}")
-    if amount != amount.quantize(Decimal("0.01")):
+    if amount != round(amount, 2):
         raise ValueError(f"{field_name} can have at most 2 decimal places")
     return amount
 
@@ -48,13 +47,12 @@ def get_account(account_id):
     return _account_to_dict(account) if account else None
 
 
-def create_account(account_name, currency, initial_deposit=0):
+def create_account(account_name, initial_deposit=0):
     """
     Create a new account and return it as a dict.
 
     Args:
         account_name: e.g. "Main Brokerage" (1-100 characters).
-        currency: 3-letter code, e.g. "USD" (case doesn't matter).
         initial_deposit: optional starting cash (>= 0, max 2 decimal places).
             If above 0, a DEPOSIT cash transaction is saved too, so
             cash_balance always equals the sum of the account's transactions.
@@ -68,10 +66,6 @@ def create_account(account_name, currency, initial_deposit=0):
     if len(account_name) > 100:
         raise ValueError("account_name must be at most 100 characters")
 
-    currency = (currency or "").strip().upper()
-    if len(currency) != 3 or not currency.isalpha():
-        raise ValueError(f"currency must be a 3-letter code like 'USD', got {currency!r}")
-
     initial_deposit = _to_money(initial_deposit, "initial_deposit")
     if initial_deposit < 0:
         raise ValueError("initial_deposit must be 0 or more")
@@ -80,12 +74,11 @@ def create_account(account_name, currency, initial_deposit=0):
     with transaction.atomic():
         account = Account.objects.create(
             account_name=account_name,
-            currency=currency,
             cash_balance=initial_deposit,
         )
         if initial_deposit > 0:
             CTransaction.objects.create(
-                account_id=account,
+                account=account,
                 txn_type=CTransaction.Transaction_Type.DEPOSIT,
                 amount=initial_deposit,
             )
@@ -123,7 +116,7 @@ def deposit(account_id, amount):
 
         account = Account.objects.get(account_id=account_id)
         CTransaction.objects.create(
-            account_id=account,
+            account=account,
             txn_type=CTransaction.Transaction_Type.DEPOSIT,
             amount=amount,
         )
@@ -168,7 +161,7 @@ def withdraw(account_id, amount):
 
         account = Account.objects.get(account_id=account_id)
         CTransaction.objects.create(
-            account_id=account,
+            account=account,
             txn_type=CTransaction.Transaction_Type.WITHDRAW,
             amount=-amount,  # money out is negative
         )
@@ -178,10 +171,10 @@ def withdraw(account_id, amount):
 
 def delete_account(account_id):
     """
-    Permanently delete an account together with all of its positions and
-    cash transactions, so nothing is left pointing at a missing account.
+    Permanently delete an account together with all of its cash transactions
+    (its whole buy / sell / deposit / withdraw history).
 
-    The account must have no OPEN positions: square them off first.
+    The account must not hold any stock: sell everything first.
     Any remaining cash_balance is deleted with the account.
 
     Everything happens in one database transaction (all or nothing).
@@ -192,12 +185,11 @@ def delete_account(account_id):
     Returns:
         {
             "account": <dict of the account as it was before deleting>,
-            "deleted_positions": number of positions deleted,
             "deleted_transactions": number of cash transactions deleted,
         }
 
     Raises:
-        ValueError: if the account doesn't exist or still has OPEN positions
+        ValueError: if the account doesn't exist or still holds stock
             (nothing is deleted).
     """
     with transaction.atomic():
@@ -205,22 +197,21 @@ def delete_account(account_id):
         if account is None:
             raise ValueError(f"account {account_id!r} not found")
 
-        positions = Position.objects.filter(account_id=account_id)
-        open_count = positions.filter(status=Position.Status.OPEN).count()
-        if open_count:
+        held = list(
+            Position.objects.filter(account_id=account_id)
+            .order_by("ticker_id")
+            .values_list("ticker_id", flat=True)
+        )
+        if held:
             raise ValueError(
-                f"account {account_id!r} still has {open_count} OPEN position(s), "
-                "square them off first"
+                f"account {account_id!r} still holds {', '.join(held)}, sell them first"
             )
 
         account_dict = _account_to_dict(account)
-        # Transactions first: they point at both the account and its positions.
         deleted_transactions, _ = CTransaction.objects.filter(account_id=account_id).delete()
-        deleted_positions, _ = positions.delete()
         account.delete()
 
     return {
         "account": account_dict,
-        "deleted_positions": deleted_positions,
         "deleted_transactions": deleted_transactions,
     }

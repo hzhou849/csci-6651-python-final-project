@@ -2,7 +2,7 @@
 get_realized_pnl_by_period(account_id, now=None)
 
 Returns the account's realized profit (+) or loss (-) for common periods,
-based on when each position was squared off:
+based on when each sale happened:
 
     get_realized_pnl_by_period(1)
     # {
@@ -27,12 +27,7 @@ from decimal import Decimal
 
 from django.test import TestCase
 
-from polls.services import (
-    buy_stock,
-    create_account,
-    get_realized_pnl_by_period,
-    square_off_position,
-)
+from polls.services import buy_stock, create_account, get_realized_pnl_by_period, sell_stock
 from polls.services.position_service import _months_ago
 
 UTC = dt_timezone.utc
@@ -41,9 +36,9 @@ PERIODS = ["1M", "3M", "6M", "1Y", "YTD", "ALL"]
 
 class GetRealizedPnlByPeriodTest(TestCase):
     """
-    Every test counts back from NOW = Nov 25, 2026, with these closed trades:
+    Every test counts back from NOW = Nov 25, 2026, with these sales:
 
-        closed on      P&L        in which periods?
+        sold on        P&L        in which periods?
         2026-11-20       +1       1M 3M 6M 1Y YTD ALL
         2026-09-01      +10          3M 6M 1Y YTD ALL
         2026-07-01      -50             6M 1Y YTD ALL
@@ -55,8 +50,8 @@ class GetRealizedPnlByPeriodTest(TestCase):
     NOW = datetime(2026, 11, 25, 12, 0, tzinfo=UTC)
 
     def setUp(self):
-        self.account_id = create_account("Main", "USD", initial_deposit=100000)["account_id"]
-        for closed_on, pnl in [
+        self.account_id = create_account("Main", initial_deposit=100000)["account_id"]
+        for sold_on, pnl in [
             (datetime(2026, 11, 20, tzinfo=UTC), 1),
             (datetime(2026, 9, 1, tzinfo=UTC), 10),
             (datetime(2026, 7, 1, tzinfo=UTC), -50),
@@ -64,14 +59,12 @@ class GetRealizedPnlByPeriodTest(TestCase):
             (datetime(2025, 12, 1, tzinfo=UTC), 10000),
             (datetime(2024, 6, 1, tzinfo=UTC), 100000),
         ]:
-            self.close_trade(closed_on, pnl)
+            self.trade(sold_on, pnl)
 
-    def close_trade(self, closed_on, pnl):
-        """Buy 1 share at 100 the day before, then square off at 100 + pnl."""
-        position_id = buy_stock(
-            self.account_id, "NASDAQ:AMZN", 1, 100, entry_time=closed_on - timedelta(days=1)
-        )["position"]["position_id"]
-        square_off_position(position_id, 100 + pnl, square_off_time=closed_on)
+    def trade(self, sold_on, pnl):
+        """Buy 1 share at 100 the day before, then sell it at 100 + pnl."""
+        buy_stock(self.account_id, "AMZN", 1, 100, trade_time=sold_on - timedelta(days=1))
+        sell_stock(self.account_id, "AMZN", 1, 100 + pnl, trade_time=sold_on)
 
     def test_returns_the_total_for_every_period(self):
         self.assertEqual(get_realized_pnl_by_period(self.account_id, now=self.NOW), {
@@ -83,16 +76,16 @@ class GetRealizedPnlByPeriodTest(TestCase):
             "ALL": Decimal("110961.00"),
         })
 
-    def test_a_trade_closed_exactly_at_the_start_of_a_period_is_counted(self):
-        self.close_trade(datetime(2026, 8, 25, 12, 0, tzinfo=UTC), 5)  # exactly 3 months before NOW
+    def test_a_sale_exactly_at_the_start_of_a_period_is_counted(self):
+        self.trade(datetime(2026, 8, 25, 12, 0, tzinfo=UTC), 5)  # exactly 3 months before NOW
         self.assertEqual(get_realized_pnl_by_period(self.account_id, now=self.NOW)["3M"], Decimal("16.00"))
 
-    def test_open_positions_are_not_counted(self):
-        buy_stock(self.account_id, "NASDAQ:AMZN", 1, 100)  # still OPEN
+    def test_shares_still_held_are_not_counted(self):
+        buy_stock(self.account_id, "AMZN", 1, 100)  # bought, not sold
         self.assertEqual(get_realized_pnl_by_period(self.account_id, now=self.NOW)["ALL"], Decimal("110961.00"))
 
-    def test_an_account_with_no_closed_trades_gets_zero_everywhere(self):
-        other_id = create_account("Other", "USD", initial_deposit=1000)["account_id"]
+    def test_an_account_with_no_sales_gets_zero_everywhere(self):
+        other_id = create_account("Other", initial_deposit=1000)["account_id"]
         self.assertEqual(
             get_realized_pnl_by_period(other_id, now=self.NOW),
             {period: Decimal("0.00") for period in PERIODS},

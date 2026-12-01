@@ -9,181 +9,60 @@ from django.utils import timezone
 from polls.models import Account, CTransaction, Position
 
 from .account_service import _account_to_dict, _to_money
-from .stock_service import _parse_stock_id, get_or_create_stock
+from .stock_service import _parse_ticker, get_or_create_stock
 
 
 def _position_to_dict(position):
     """Turn a Position row into a plain dict"""
     return {
-        "position_id": position.position_id,
-        "stock_id": position.stock_id_id,        # e.g. "NASDAQ:AMZN"
-        "account_id": position.account_id_id,
-        "side": position.side,
-        "quantity": position.quantity,
-        "entry_price": position.entry_price,
-        "entry_time": position.entry_time,
-        "square_off_price": position.square_off_price,
-        "square_off_time": position.square_off_time,
-        "status": position.status,
+        "account_id": position.account_id,
+        "ticker_id": position.ticker_id,          # e.g. "AMZN"
+        "quantity": position.quantity,            # shares held right now
+        # total_cost / quantity, rounded to 4 decimals for display
+        "average_price": round(position.average_price, 4),
+        "total_cost": position.total_cost,        # what was paid for the shares held
+        "opened_at": position.opened_at,
+        "updated_at": position.updated_at,
     }
 
 
-def get_all_positions(status=None, account_id=None, stock_id=None):
+def get_all_positions(account_id=None, ticker_id=None):
     """
-    Return every position as a list of dicts, newest first.
+    Return the positions (stocks currently held) as a list of dicts,
+    sorted by account_id, then ticker_id.
 
     Args:
-        status: optional, "OPEN" or "CLOSED" to only get those positions.
         account_id: optional, only get positions for this account.
-        stock_id: optional, "EXCHANGE:TICKER" (e.g. "NASDAQ:AMZN", case
-            doesn't matter) to only get positions in that stock.
+        ticker_id: optional, e.g. "AMZN" (case doesn't matter), only get
+            positions in that stock.
 
     Raises:
-        ValueError: if status is not "OPEN" or "CLOSED", or stock_id is not
-            in EXCHANGE:TICKER form.
+        ValueError: if ticker_id is not a valid ticker.
     """
     positions = Position.objects.all()
-
-    if stock_id is not None:
-        stock_id, _, _ = _parse_stock_id(stock_id)
-        positions = positions.filter(stock_id=stock_id)
-
-    if status is not None:
-        status = status.upper()
-        if status not in Position.Status.values:
-            raise ValueError(
-                f"status must be one of {Position.Status.values}, got {status!r}"
-            )
-        positions = positions.filter(status=status)
 
     if account_id is not None:
         positions = positions.filter(account_id=account_id)
 
-    positions = positions.order_by("-entry_time", "-position_id")
+    if ticker_id is not None:
+        positions = positions.filter(ticker_id=_parse_ticker(ticker_id))
+
+    positions = positions.order_by("account_id", "ticker_id")
     return [_position_to_dict(p) for p in positions]
 
 
-def get_position(position_id):
-    """Return one position as a dict, or None if it doesn't exist."""
-    position = Position.objects.filter(position_id=position_id).first()
+def get_position(account_id, ticker_id):
+    """
+    Return what an account holds of one stock as a dict, or None if it
+    doesn't hold any.
+
+    Raises:
+        ValueError: if ticker_id is not a valid ticker.
+    """
+    position = Position.objects.filter(
+        account_id=account_id, ticker_id=_parse_ticker(ticker_id)
+    ).first()
     return _position_to_dict(position) if position else None
-
-
-def _pnl(side, entry_price, square_off_price, quantity):
-    """Profit (+) or loss (-): BUY gains when the price rises, SELL when it falls."""
-    if side == Position.Side.BUY:
-        return (square_off_price - entry_price) * quantity
-    return (entry_price - square_off_price) * quantity
-
-
-def _closed_positions(account_id):
-    """CLOSED positions of an account, or ValueError if the account doesn't exist."""
-    if not Account.objects.filter(account_id=account_id).exists():
-        raise ValueError(f"account {account_id!r} not found")
-    return Position.objects.filter(account_id=account_id, status=Position.Status.CLOSED)
-
-
-def _sum_pnl(rows):
-    """Add up (side, entry_price, square_off_price, quantity) rows to a 2-decimal total."""
-    # Added up in Python with Decimal (not in SQL) so the total is exact.
-    total = sum((_pnl(*row) for row in rows), Decimal("0.00"))
-    return total.quantize(Decimal("0.01"))
-
-
-def get_realized_pnl(account_id, since=None, until=None):
-    """
-    Return the account's total profit (+) or loss (-) from CLOSED positions,
-    as a Decimal. OPEN positions are not counted (they have no square-off
-    price yet). Returns Decimal("0.00") if nothing has been closed.
-
-    Args:
-        account_id: id of the account.
-        since: optional datetime, only count positions squared off at or after it.
-        until: optional datetime, only count positions squared off at or before it.
-
-    Raises:
-        ValueError: if the account doesn't exist, or since/until is not a datetime.
-    """
-    positions = _closed_positions(account_id)
-    for name, value in (("since", since), ("until", until)):
-        if value is not None and not isinstance(value, datetime):
-            raise ValueError(f"{name} must be a datetime, got {value!r}")
-    if since is not None:
-        positions = positions.filter(square_off_time__gte=since)
-    if until is not None:
-        positions = positions.filter(square_off_time__lte=until)
-
-    return _sum_pnl(
-        positions.values_list("side", "entry_price", "square_off_price", "quantity")
-    )
-
-
-def _months_ago(moment, months):
-    """Same day and time `months` months before `moment` (day clamped, e.g. May 31 -> Feb 28)."""
-    month_index = moment.year * 12 + (moment.month - 1) - months
-    year, month = divmod(month_index, 12)
-    month += 1
-    days_in_month = [31, 29 if calendar.isleap(year) else 28, 31, 30, 31, 30,
-                     31, 31, 30, 31, 30, 31][month - 1]
-    return moment.replace(year=year, month=month, day=min(moment.day, days_in_month))
-
-
-# label -> number of months back (None = special case)
-_PNL_PERIODS = {
-    "1M": 1,
-    "3M": 3,
-    "6M": 6,
-    "1Y": 12,
-    "YTD": None,  # since Jan 1 of this year
-    "ALL": None,  # everything
-}
-
-
-def get_realized_pnl_by_period(account_id, now=None):
-    """
-    Return the account's realized profit (+) or loss (-) for common periods,
-    based on when each position was squared off:
-
-        {
-            "1M":  last 1 month,
-            "3M":  last 3 months,
-            "6M":  last 6 months,
-            "1Y":  last 12 months,
-            "YTD": since Jan 1 of this year,
-            "ALL": all time,
-        }
-
-    Each value is a Decimal with 2 decimals. Only one database query is made.
-
-    Args:
-        account_id: id of the account.
-        now: optional datetime to count back from, defaults to now.
-
-    Raises:
-        ValueError: if the account doesn't exist, or now is not a datetime.
-    """
-    now = _to_time(now, "now")
-    rows = list(
-        _closed_positions(account_id).filter(square_off_time__lte=now).values_list(
-            "side", "entry_price", "square_off_price", "quantity", "square_off_time"
-        )
-    )
-
-    start_of_year = timezone.localtime(now).replace(
-        month=1, day=1, hour=0, minute=0, second=0, microsecond=0
-    )
-    result = {}
-    for label, months in _PNL_PERIODS.items():
-        if label == "ALL":
-            since = None
-        elif label == "YTD":
-            since = start_of_year
-        else:
-            since = _months_ago(now, months)
-        result[label] = _sum_pnl(
-            row[:4] for row in rows if since is None or row[4] >= since
-        )
-    return result
 
 
 def _to_quantity(value):
@@ -240,229 +119,277 @@ def _change_cash(account_id, amount):
     return Account.objects.get(account_id=account_id)
 
 
-def _open_position(side, account_id, stock_id, quantity, price, stock_name, entry_time):
-    """Shared code for buy_stock and sell_stock."""
-    quantity = _to_quantity(quantity)
-    price = _to_price(price)
-    entry_time = _to_time(entry_time, "entry_time")
-    value = price * quantity  # price has max 2 decimals, so value does too
-
-    if side == Position.Side.BUY:
-        cash_change = -value  # buying costs money
-        txn_type = CTransaction.Transaction_Type.BUY
-    else:
-        cash_change = value   # short selling pays out the sale money
-        txn_type = CTransaction.Transaction_Type.SELL
-
-    with transaction.atomic():
-        stock = get_or_create_stock(stock_id, stock_name)
-        account = _change_cash(account_id, cash_change)
-        position = Position.objects.create(
-            stock_id_id=stock["stock_id"],
-            account_id=account,
-            side=side,
-            quantity=quantity,
-            entry_price=price,
-            entry_time=entry_time,
-        )
-        CTransaction.objects.create(
-            account_id=account,
-            position_id=position,
-            txn_type=txn_type,
-            amount=cash_change,
-        )
-
-    return {"position": _position_to_dict(position), "account": _account_to_dict(account)}
-
-
-def buy_stock(account_id, stock_id, quantity, price, stock_name=None, entry_time=None):
+def buy_stock(account_id, ticker_id, quantity, price, stock_name=None, trade_time=None):
     """
-    Buy shares of a stock and open a new BUY (long) position.
+    Buy shares of a stock. If the account already holds that stock, the new
+    shares are added to its position and the average price is updated:
 
-    You make money if the price goes UP before you square off.
+        average_price = (old total_cost + quantity x price) / (old quantity + quantity)
 
     In one database transaction (all or nothing) this:
       1. adds the stock to the Stock table if it isn't there yet,
-      2. checks the account has enough cash and takes the cost out,
-      3. saves an OPEN position with side BUY,
-      4. saves a BUY cash transaction with amount = -(quantity x price).
+      2. checks the account has enough cash and takes quantity x price out,
+      3. creates the position, or adds to it if the account already holds it,
+      4. saves a BUY cash transaction with the ticker, quantity, price and
+         amount = -(quantity x price).
 
     Args:
         account_id: id of the account that is buying.
-        stock_id: "EXCHANGE:TICKER", e.g. "NASDAQ:AMZN" (case doesn't matter).
+        ticker_id: e.g. "AMZN" (case doesn't matter).
         quantity: whole number of shares above 0.
         price: price per share above 0, max 2 decimal places.
         stock_name: optional, saved only if the stock is new (defaults to the ticker).
-        entry_time: optional datetime of the buy, defaults to now.
+        trade_time: optional datetime of the buy, defaults to now.
 
     Returns:
-        {"position": <position dict>, "account": <updated account dict>}
+        {"position": <position dict after the buy>, "account": <updated account dict>}
 
     Raises:
         ValueError: if an input is invalid, the account doesn't exist, or the
             account doesn't have enough cash (nothing is saved).
     """
-    return _open_position(
-        Position.Side.BUY, account_id, stock_id, quantity, price, stock_name, entry_time
-    )
+    quantity = _to_quantity(quantity)
+    price = _to_price(price)
+    trade_time = _to_time(trade_time, "trade_time")
+    cost = price * quantity  # price has max 2 decimals, so cost does too
+
+    with transaction.atomic():
+        ticker_id = get_or_create_stock(ticker_id, stock_name)["ticker_id"]
+        account = _change_cash(account_id, -cost)
+
+        # Add to the position if it exists (in one UPDATE, so two buys at the
+        # same time both count), otherwise start a new one.
+        added = Position.objects.filter(account_id=account_id, ticker_id=ticker_id).update(
+            quantity=F("quantity") + quantity,
+            total_cost=F("total_cost") + cost,
+            updated_at=trade_time,
+        )
+        if added == 0:
+            Position.objects.create(
+                account_id=account_id,
+                ticker_id=ticker_id,
+                quantity=quantity,
+                total_cost=cost,
+                opened_at=trade_time,
+                updated_at=trade_time,
+            )
+
+        CTransaction.objects.create(
+            account=account,
+            txn_type=CTransaction.Transaction_Type.BUY,
+            amount=-cost,  # money out is negative
+            txn_time=trade_time,
+            ticker_id=ticker_id,
+            quantity=quantity,
+            price=price,
+        )
+        position = Position.objects.get(account_id=account_id, ticker_id=ticker_id)
+
+    return {"position": _position_to_dict(position), "account": _account_to_dict(account)}
 
 
-def sell_stock(account_id, stock_id, quantity, price, stock_name=None, entry_time=None):
+def sell_stock(account_id, ticker_id, quantity, price, trade_time=None):
     """
-    Short sell shares of a stock and open a new SELL (short) position.
+    Sell shares of a stock the account holds.
 
-    You make money if the price goes DOWN before you square off. This is NOT
-    how you close a position you bought: use square_off_position for that.
+    The shares sold are valued at the position's average price, so:
+
+        realized_pnl = quantity x price - (cost of the shares sold)
+
+    Selling every share deletes the position. Selling some keeps it with the
+    same average price and fewer shares.
 
     In one database transaction (all or nothing) this:
-      1. adds the stock to the Stock table if it isn't there yet,
-      2. adds the sale money to the account's cash,
-      3. saves an OPEN position with side SELL,
-      4. saves a SELL cash transaction with amount = +(quantity x price).
-
-    Args and Returns: same as buy_stock.
-
-    Raises:
-        ValueError: if an input is invalid or the account doesn't exist
-            (nothing is saved).
-    """
-    return _open_position(
-        Position.Side.SELL, account_id, stock_id, quantity, price, stock_name, entry_time
-    )
-
-
-def square_off_position(position_id, price, square_off_time=None, quantity=None):
-    """
-    Close all or part of an OPEN position at the given price.
-
-    - BUY position:  sells the shares, cash goes UP by quantity x price
-                     (SELL cash transaction, positive amount).
-    - SELL position: buys the shares back, cash goes DOWN by quantity x price
-                     (BUY cash transaction, negative amount).
-
-    Full close (quantity is None or equals the position's quantity):
-        the position itself is marked CLOSED.
-
-    Partial close (quantity is less than the position's quantity):
-        the position is split in two:
-          - the original keeps the remaining shares and stays OPEN,
-          - a NEW position is saved for the closed shares, with the same
-            stock, account, side, entry_price and entry_time, marked CLOSED.
-        The cash transaction points at the new CLOSED position.
-
-    Everything happens in one database transaction (all or nothing).
+      1. lowers the position's quantity (or deletes it if all are sold),
+      2. adds quantity x price to the account's cash,
+      3. saves a SELL cash transaction with the ticker, quantity, price,
+         amount = +(quantity x price) and the realized_pnl.
 
     Args:
-        position_id: id of the position to close.
-        price: current price per share above 0, max 2 decimal places.
-        square_off_time: optional datetime, defaults to now. Can't be before
-            the position's entry_time.
-        quantity: optional whole number of shares to close (1 up to the
-            position's quantity). Defaults to all of them.
+        account_id: id of the account that is selling.
+        ticker_id: e.g. "AMZN" (case doesn't matter).
+        quantity: whole number of shares above 0, up to what the account holds.
+        price: price per share above 0, max 2 decimal places.
+        trade_time: optional datetime of the sale, defaults to now.
 
     Returns:
         {
-            "position": <CLOSED position dict for the shares just closed>,
-            "remaining_position": <still-OPEN original position dict for a
-                                   partial close, None for a full close>,
+            "position": <position dict after the sale, or None if all were sold>,
             "account": <updated account dict>,
-            "realized_pnl": profit (+) or loss (-) on the closed shares, as a Decimal,
+            "realized_pnl": profit (+) or loss (-) on the shares sold, as a Decimal,
         }
 
     Raises:
-        ValueError: if an input is invalid, the position doesn't exist or is
-            already closed, quantity is more than the position holds, or
-            (for a SELL position) the account doesn't have enough cash to buy
-            the shares back (nothing is saved).
+        ValueError: if an input is invalid, the account doesn't exist, doesn't
+            hold the stock, or holds fewer shares than quantity (nothing is saved).
     """
+    ticker_id = _parse_ticker(ticker_id)
+    quantity = _to_quantity(quantity)
     price = _to_price(price)
-    square_off_time = _to_time(square_off_time, "square_off_time")
-    if quantity is not None:
-        quantity = _to_quantity(quantity)
+    trade_time = _to_time(trade_time, "trade_time")
 
     with transaction.atomic():
-        position = Position.objects.filter(position_id=position_id).first()
+        position = Position.objects.filter(account_id=account_id, ticker_id=ticker_id).first()
         if position is None:
-            raise ValueError(f"position {position_id!r} not found")
-        if position.status == Position.Status.CLOSED:
-            raise ValueError(f"position {position_id!r} is already closed")
-        if position.account_id_id is None:
-            raise ValueError(f"position {position_id!r} has no account")
-        if square_off_time < position.entry_time:
-            raise ValueError("square_off_time can't be before the position's entry_time")
-
-        if quantity is None:
-            quantity = position.quantity
+            if not Account.objects.filter(account_id=account_id).exists():
+                raise ValueError(f"account {account_id!r} not found")
+            raise ValueError(f"account {account_id!r} doesn't hold any {ticker_id}")
         if quantity > position.quantity:
             raise ValueError(
-                f"can't close {quantity} shares, position {position_id!r} only has {position.quantity}"
+                f"can't sell {quantity} {ticker_id}, account {account_id!r} only holds {position.quantity}"
             )
 
-        # Each UPDATE below re-checks status and quantity, so two square offs
-        # at the same time can't close the same shares twice.
-        if quantity == position.quantity:
-            changed = Position.objects.filter(
-                position_id=position_id,
-                status=Position.Status.OPEN,
-                quantity=quantity,
-            ).update(
-                status=Position.Status.CLOSED,
-                square_off_price=price,
-                square_off_time=square_off_time,
-            )
+        held, total_cost = position.quantity, position.total_cost
+        # Only change the row if it still has the quantity and cost we just
+        # read, so two sales at the same time can't sell the same shares.
+        same_position = Position.objects.filter(
+            account_id=account_id, ticker_id=ticker_id, quantity=held, total_cost=total_cost
+        )
+        if quantity == held:
+            cost_of_sold = total_cost
+            changed, _ = same_position.delete()
         else:
-            changed = Position.objects.filter(
-                position_id=position_id,
-                status=Position.Status.OPEN,
-                quantity__gt=quantity,
-            ).update(quantity=F("quantity") - quantity)
+            # Share of the cost for the shares sold, at the average price.
+            # Rounded to cents because money is stored with 2 decimals; the
+            # rest of the cost stays with the shares still held, so nothing is lost.
+            cost_of_sold = round(total_cost * quantity / held, 2)
+            changed = same_position.update(
+                quantity=held - quantity,
+                total_cost=total_cost - cost_of_sold,
+                updated_at=trade_time,
+            )
         if changed == 0:
             raise ValueError(
-                f"position {position_id!r} was changed by another square off, try again"
+                f"{ticker_id} position of account {account_id!r} was changed by another trade, try again"
             )
 
-        if quantity == position.quantity:
-            closed_position = position
-            remaining_position = None
-        else:
-            closed_position = Position.objects.create(
-                stock_id_id=position.stock_id_id,
-                account_id_id=position.account_id_id,
-                side=position.side,
-                quantity=quantity,
-                entry_price=position.entry_price,
-                entry_time=position.entry_time,
-                square_off_price=price,
-                square_off_time=square_off_time,
-                status=Position.Status.CLOSED,
-            )
-            remaining_position = position
+        proceeds = price * quantity
+        realized_pnl = proceeds - cost_of_sold
 
-        value = price * quantity
-        if position.side == Position.Side.BUY:
-            cash_change = value   # selling the shares we own pays us
-            txn_type = CTransaction.Transaction_Type.SELL
-        else:
-            cash_change = -value  # buying the shorted shares back costs us
-            txn_type = CTransaction.Transaction_Type.BUY
-        realized_pnl = _pnl(position.side, position.entry_price, price, quantity)
-
-        account = _change_cash(position.account_id_id, cash_change)
+        account = _change_cash(account_id, proceeds)
         CTransaction.objects.create(
-            account_id=account,
-            position_id=closed_position,
-            txn_type=txn_type,
-            amount=cash_change,
+            account=account,
+            txn_type=CTransaction.Transaction_Type.SELL,
+            amount=proceeds,  # money in is positive
+            txn_time=trade_time,
+            ticker_id=ticker_id,
+            quantity=quantity,
+            price=price,
+            realized_pnl=realized_pnl,
         )
-        closed_position.refresh_from_db()
-        if remaining_position is not None:
-            remaining_position.refresh_from_db()
+        remaining = Position.objects.filter(account_id=account_id, ticker_id=ticker_id).first()
 
     return {
-        "position": _position_to_dict(closed_position),
-        "remaining_position": (
-            _position_to_dict(remaining_position) if remaining_position else None
-        ),
+        "position": _position_to_dict(remaining) if remaining else None,
         "account": _account_to_dict(account),
         "realized_pnl": realized_pnl,
     }
+
+
+def _sell_transactions(account_id):
+    """SELL cash transactions of an account, or ValueError if the account doesn't exist."""
+    if not Account.objects.filter(account_id=account_id).exists():
+        raise ValueError(f"account {account_id!r} not found")
+    return CTransaction.objects.filter(
+        account_id=account_id, txn_type=CTransaction.Transaction_Type.SELL
+    )
+
+
+def _sum_money(amounts):
+    """Add up Decimals to a 2-decimal total."""
+    # Added up in Python with Decimal (not in SQL) so the total is exact.
+    return round(sum(amounts, Decimal("0.00")), 2)
+
+
+def get_realized_pnl(account_id, since=None, until=None):
+    """
+    Return the account's total profit (+) or loss (-) from its sales, as a
+    Decimal. Shares still held are not counted (they haven't been sold yet).
+    Returns Decimal("0.00") if nothing has been sold.
+
+    Args:
+        account_id: id of the account.
+        since: optional datetime, only count sales at or after it.
+        until: optional datetime, only count sales at or before it.
+
+    Raises:
+        ValueError: if the account doesn't exist, or since/until is not a datetime.
+    """
+    sells = _sell_transactions(account_id)
+    for name, value in (("since", since), ("until", until)):
+        if value is not None and not isinstance(value, datetime):
+            raise ValueError(f"{name} must be a datetime, got {value!r}")
+    if since is not None:
+        sells = sells.filter(txn_time__gte=since)
+    if until is not None:
+        sells = sells.filter(txn_time__lte=until)
+
+    return _sum_money(sells.values_list("realized_pnl", flat=True))
+
+
+def _months_ago(moment, months):
+    """Same day and time `months` months before `moment` (day clamped, e.g. May 31 -> Feb 28)."""
+    month_index = moment.year * 12 + (moment.month - 1) - months
+    year, month = divmod(month_index, 12)
+    month += 1
+    days_in_month = [31, 29 if calendar.isleap(year) else 28, 31, 30, 31, 30,
+                     31, 31, 30, 31, 30, 31][month - 1]
+    return moment.replace(year=year, month=month, day=min(moment.day, days_in_month))
+
+
+# label -> number of months back (None = special case)
+_PNL_PERIODS = {
+    "1M": 1,
+    "3M": 3,
+    "6M": 6,
+    "1Y": 12,
+    "YTD": None,  # since Jan 1 of this year
+    "ALL": None,  # everything
+}
+
+
+def get_realized_pnl_by_period(account_id, now=None):
+    """
+    Return the account's realized profit (+) or loss (-) for common periods,
+    based on when each sale happened:
+
+        {
+            "1M":  last 1 month,
+            "3M":  last 3 months,
+            "6M":  last 6 months,
+            "1Y":  last 12 months,
+            "YTD": since Jan 1 of this year,
+            "ALL": all time,
+        }
+
+    Each value is a Decimal with 2 decimals. Only one database query is made.
+
+    Args:
+        account_id: id of the account.
+        now: optional datetime to count back from, defaults to now.
+
+    Raises:
+        ValueError: if the account doesn't exist, or now is not a datetime.
+    """
+    now = _to_time(now, "now")
+    rows = list(
+        _sell_transactions(account_id)
+        .filter(txn_time__lte=now)
+        .values_list("realized_pnl", "txn_time")
+    )
+
+    start_of_year = timezone.localtime(now).replace(
+        month=1, day=1, hour=0, minute=0, second=0, microsecond=0
+    )
+    result = {}
+    for label, months in _PNL_PERIODS.items():
+        if label == "ALL":
+            since = None
+        elif label == "YTD":
+            since = start_of_year
+        else:
+            since = _months_ago(now, months)
+        result[label] = _sum_money(
+            pnl for pnl, sold_at in rows if since is None or sold_at >= since
+        )
+    return result

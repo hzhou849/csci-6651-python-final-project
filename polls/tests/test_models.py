@@ -11,15 +11,13 @@ class StockModelTest(TestCase):
 
     def test_create_stock(self):
         stock = Stock.objects.create(
-            stock_id="NASDAQ:AMZN",
-            exchange="NASDAQ",
-            ticker="AMZN",
+            ticker_id="AMZN",
             stock_name="Amazon",
         )
 
-        actual_stock = Stock.objects.get(stock_id="NASDAQ:AMZN")
+        actual_stock = Stock.objects.get(ticker_id="AMZN")
 
-        self.assertEqual(stock.stock_id, actual_stock.stock_id)
+        self.assertEqual(stock.ticker_id, actual_stock.ticker_id)
         self.assertEqual(actual_stock.stock_name, "Amazon")
 
     def test_database_starts_empty(self):

@@ -5,8 +5,9 @@ The Streamlit front end (or any other caller) should talk to the database
 through these functions instead of touching the Django models directly.
 
 Example:
-    from polls.services import get_all_positions
-    positions = get_all_positions(status="OPEN")
+    from polls.services import buy_stock, get_position
+    buy_stock(account_id=1, ticker_id="AMZN", quantity=10, price=150)
+    get_position(1, "AMZN")   # what account 1 holds of AMZN
 """
 
 from .account_service import (
@@ -24,7 +25,6 @@ from .position_service import (
     get_realized_pnl,
     get_realized_pnl_by_period,
     sell_stock,
-    square_off_position,
 )
 from .stock_service import get_all_stocks, get_or_create_stock, get_stock
 from .transaction_service import get_all_transactions, get_transaction
@@ -46,6 +46,5 @@ __all__ = [
     "get_stock",
     "get_transaction",
     "sell_stock",
-    "square_off_position",
     "withdraw",
 ]
