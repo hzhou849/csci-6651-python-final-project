@@ -10,7 +10,7 @@ from datetime import datetime, timezone as dt_timezone
 from decimal import Decimal
 from polls.models import Account, CTransaction, Position, Stock
 from polls.services import * 
-from controllers.stocks import *
+from controllers.yf_stock import *
 from controllers.stock_analyzer import *
 import time
 

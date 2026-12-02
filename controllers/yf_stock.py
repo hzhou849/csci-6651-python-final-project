@@ -17,17 +17,6 @@ import pandas as pd
 from enum import Enum, StrEnum
 
 
-# --- Error handling ---
-class StockServiceError(Exception):
-    """Base exception for stock data retrieval errors."""
-    pass
-class InvalidTickerError(StockServiceError):
-    """Raised when ticker symbol input is invalid"""
-    pass
-class StockDataError(StockServiceError):
-    """Raised when historical data cannot be retrieved."""
-    pass
-
 
 # --- Enums ---
 class HistoryPeriod(StrEnum):
@@ -45,7 +34,7 @@ class HistoryPeriod(StrEnum):
 
 
 # --- Class ---
-class Stock:
+class YfStock:
     """
     Stock service interface class to retrieve stock data from yFinance
 
@@ -82,10 +71,10 @@ class Stock:
             history = self.stock.history(period=period, interval=interval, auto_adjust=True)
 
         except Exception as err:
-            raise StockDataError(f"Failed to retrieve data for : {self.ticker}") from err
+            raise YfStockDataError(f"Failed to retrieve data for : {self.ticker}") from err
 
         if history.empty:
-            raise StockDataError(f"No valid data available for: {self.ticker}")
+            raise YfStockDataError(f"No valid data available for: {self.ticker}")
 
         # history = history.copy
 
@@ -192,7 +181,7 @@ def tester():
     Quick example of how to use this class
     """
 
-    stock = Stock("NVDA")
+    stock = YfStock("NVDA")
     history = stock.get_history(HistoryPeriod.DAYS_1)
 
     print(stock)
