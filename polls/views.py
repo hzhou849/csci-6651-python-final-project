@@ -18,6 +18,7 @@ def index(request):
 
 def transactions(request):
     """
+    Test view for development work
     """
     # stock_list = ["NVDA", "AAPL", "CHWY", "DVN", "CLF", "AMD"]
 
@@ -43,7 +44,7 @@ def transactions(request):
     # for item in current_pos:
     #     for k,v in item.items():
     #         print(f"{k} : {v}")
-    #     print("\n")
+    #     print("\n")               
 
     # Get the list of stocks to 
     for item in current_pos:

@@ -12,27 +12,6 @@ from typing import List,  Any
 #     """
 
 
-def get_sector(sym:str)->str:
-    """
-    Helper function to simulate sector data for limited network preventing 
-    yfinance api access
-    """
-    match sym:
-        case "NVDA":
-            return "tech"
-        case "AMD":
-            return "tech"
-        case "AMZN":
-            return "tech"
-        case "CHWY":
-            return "food"
-        case "DVN":
-            return "energy"
-        case "CLF":
-            return "resources"
-        case _: # Default
-            return "unknown"
-
 
 
 class StockAnalyzer():

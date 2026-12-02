@@ -64,6 +64,11 @@ class Stock:
         self.stock = yf.Ticker(self.ticker)
 
 
+
+    def __str__(self):
+        #TODO: consider what to change this to?
+        return self.ticker
+
     def get_current_price(self):
         return self.stock.fast_info["last_price"]
     

@@ -36,3 +36,17 @@ def some_func( arg1:int, arg2:str...argX:any) -> <return_type>:
 2. ```python .\manage.py migrate```
 3. ```python .\manage.py runserver```
 4. Open browswer ```127.0.0.1:8000/polls/``` for default view
+
+TODO::
+error handling
+* overview
+* architechture
+* django <->python <-> sqlite
+* dunder to print the stock_obj
+
+* example of the class and fucntions
+overview sect_percent how it works.
+
+* future additions?
+* better visuals
+* candlesticks, encryption for the account.
