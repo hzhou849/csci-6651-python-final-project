@@ -15,6 +15,7 @@ import re
 import yfinance as yf
 import pandas as pd
 from enum import Enum, StrEnum
+from config.exceptions import TradeError, InvalidTickerError, YfStockDataError
 
 
 
@@ -53,7 +54,7 @@ class YfStock:
 
 
     def get_current_price(self):
-        return self.stock.fast_info["last_price"]
+        return self.stock.fast_info.get("last_price")
     
 
 

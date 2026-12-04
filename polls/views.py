@@ -12,14 +12,55 @@ from polls.models import Account, CTransaction, Position, Stock
 from polls.services import * 
 from controllers.yf_stock import *
 from controllers.stock_analyzer import *
+from controllers.trading_services import TradingServices
+from config.logger import get_logger
 import time
 
 
-
+logger = get_logger(__name__)
 
 def index(request):
     return HttpResponse("test")
 
+
+def ex_trade_service(request):
+    """
+    Test TradServices class
+
+    """
+    exist= False
+    exist_id = 0
+    ts = TradingServices()
+
+
+    #  --- Creates the new account and buy ---
+    all_acct = get_all_accounts()
+
+    
+    # Check for existing account before creating a new one
+    for item in all_acct:
+        curr_acct_name = item["account_name"]
+        print(item["account_name"])
+        if curr_acct_name == "broker":
+            exist = True
+            exist_id = item["account_id"]
+            break
+    if exist:  
+        logger.info(f"Account 'broker' already exists. ACCOUNT_ID:{exist_id}: {curr_acct_name}")
+            # account_id  = ts.create_account("broker", 100000)
+    # logger.info(f"Created account: {account_id}")
+
+    logger.info(all_acct)
+
+    account_id =2
+    return HttpResponse(f"account_id: {account_id}")
+    
+    # --- Buy Stocks --
+    # ts.buy(account_id)
+
+
+    # [{'account_id': 1, 'account_name': 'Main', 'created_at': datetime.datetime(2026, 12, 4, 17, 27, 42, 168355, tzinfo=datetime.timezone.utc), 'cash_balance': Decimal('100000.00')}, 
+    # {'account_id': 2, 'account_name': 'broker', 'created_at': datetime.datetime(2026, 12, 4, 18, 29, 35, 426098, tzinfo=datetime.timezone.utc), 'cash_balance': Decimal('100000.00')}]
 
 
 def example(request):
@@ -30,15 +71,15 @@ def example(request):
 
     # --- Creates the new account and buy ---
     #  account_id is an int
-    # account_id = create_account("Main", initial_deposit=100000)["account_id"]
+    account_id = create_account("Main", initial_deposit=100000)["account_id"]
     #** TODO: will require a delay for the account created before you can call the stocks
-    # time.sleep(2)
+    time.sleep(2)
     account_id = 1 # or store the account_id created    
 
 
 
     # # # --- Buy Stocks --
-    # buy_stock(account_id, "AMZN", 3, 150.13)
+    buy_stock(account_id, "AMZN", 3, 150.13)
     # buy_stock(account_id, "NVDA", 10, 168.50)
     # buy_stock(account_id, "CHWY", 5, 168.50)
     # buy_stock(account_id, "DVN", 9, 168.50)
@@ -51,8 +92,8 @@ def example(request):
     curr_acct = 1 #  or store the account_id created
 
     # --- Get a list of all accounts ---
-    # al = get_all_accounts()
-    # print(f"All accounts: {al}")
+    al = get_all_accounts()
+    print(f"All accounts: {al}")
 
 
     # --- Get all stocks held in account_id ---

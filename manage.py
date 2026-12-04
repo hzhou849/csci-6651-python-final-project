@@ -2,9 +2,14 @@
 """Django's command-line utility for administrative tasks."""
 import os
 import sys
+from config.logger import setup_logging
 
 
 def main():
+
+    # Setup the logger
+    setup_logging("INFO")
+
     """Run administrative tasks."""
     os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'djangoprojectpractice.settings')
     try:
