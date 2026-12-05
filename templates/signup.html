@@ -7,10 +7,11 @@
 
 {% block content %}
     <div class="row">
-        <div class="col-md-12">
-            <div class="card">
+        <div class="col">
+            <div class="card w-50 p-2">
                 <h1>Sign Up</h1>
-                <form method="POST" action="/signup">
+                <form method="POST" action="">
+                    {% csrf_token %}
                     <div class="form-group">
                         <label for="email">Email:</label>
                         <input type="email" class="form-control" id="email" name="email" required>
@@ -37,7 +38,5 @@
 
 
 {% block javascript %}
-    <script>
-        console.log("Signup page loaded");
-    </script>
+
 {% endblock %}
