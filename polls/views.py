@@ -6,16 +6,12 @@ from django.http import HttpResponse
 
 
 # Modules for yfinance and stock analyzer tools
-# from datetime import datetime, timezone as dt_timezone
-# from decimal import Decimal
-# from polls.models import Account, CTransaction, Position, Stock
 from polls.services import get_all_accounts
-# from controllers.yf_stock import *
 from controllers.trading_services import TradingServices
 from config.logger import get_logger
-# import time
 
 
+# Get a logger instance for debugging
 logger = get_logger(__name__)
 
 def index(request):
