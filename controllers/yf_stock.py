@@ -16,6 +16,7 @@ import yfinance as yf
 import pandas as pd
 from enum import Enum, StrEnum
 from config.exceptions import TradeError, InvalidTickerError, YfStockDataError
+from config.helpers import validate_ticker
 
 
 
@@ -34,6 +35,8 @@ class HistoryPeriod(StrEnum):
     MAX     = "max"
 
 
+
+
 # --- Class ---
 class YfStock:
     """
@@ -47,14 +50,19 @@ class YfStock:
 
         self.ticker = ticker.strip().upper()
 
-        if not re.fullmatch( r"[A-Z0-9^][A-Z0-9.-]{0,19}", self.ticker):
-            raise InvalidTickerError("Invalid ticker symbol format")
+        # if not re.fullmatch( r"[A-Z0-9^][A-Z0-9.-]{0,19}", self.ticker):
+        #     raise InvalidTickerError("Invalid ticker symbol format")
+        validate_ticker(ticker)
 
         self.stock = yf.Ticker(self.ticker)
 
-
-    def get_current_price(self):
-        return self.stock.fast_info.get("last_price")
+    @staticmethod
+    def get_current_price(self, ticker:str) -> float:
+        """
+        Get this instance's current stock price
+        """
+        validate_ticker(ticker)
+        return round(self.stock.fast_info.last_price,2)
     
 
 
@@ -126,7 +134,6 @@ class YfStock:
             "52High" : round(self.stock.fast_info.get("yearHigh"),2),
             "52Low" : round(self.stock.fast_info.get("yearLow"),2)
         }
-
 
 
 
