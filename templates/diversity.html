@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 
+
 {% block head %}
 
 {% endblock %}
@@ -25,81 +26,73 @@
 
 {% block javascript %}
 <script>
-const data = [
-    { name: "Tech", value: 35 },
-    { name: "Medical", value: 20 },
-    { name: "Materials", value: 20 },
-    { name: "Energy", value: 20 },
-    { name: "Financial", value: 5 },
-];
-
-const lacking_fields = [
-    { name: "Utilities", value: 0 },
-    { name: "Transportation", value: 0 },
-    { name: "Consumer", value: 0 },
-    { name: "Industrial", value: 0 },
-    { name: "Real Estate", value: 0 },
-    { name: "Entertainment", value: 0 },
-    { name: "Retail", value: 0 },
-    { name: "Agriculture", value: 0 },
-    { name: "Education", value: 0 },
-    { name: "Communication", value: 0 },
-];
-
-lacking_fields.forEach(field => {
-  $("#missing-sectors").append(`<li class="list-group-item">${field.name} | ${field.value}%</li>`);
+const initialData = await fetch('/get_portfolio_chart/' + getCookie('sau_id')).then(response => response.json());
+const myChart = initChart('#portfolio-chart', initialData, 
+{
+  "themeId": "default-d3",
+  "chartType": "pie",
+  "responsiveMode": "media",
+  "palette": [
+    "#4682b4",
+    "#ff7f0e",
+    "#2ca02c",
+    "#d62728",
+    "#9467bd",
+    "#8c564b"
+  ],
+  "surface": {
+    "stageBg": "#ffffff",
+    "cardSurface": "#ffffff",
+    "cardBorder": "#e5e7eb",
+    "gridColor": "#e5e5e5",
+    "textPrimary": "#111111",
+    "textMuted": "#333333",
+    "tooltipBg": "#ffffff",
+    "tooltipText": "#111111",
+    "flatCard": true
+  },
+  "typography": {
+    "fontFamily": "system-ui, -apple-system, sans-serif"
+  },
+  "labels": {
+    "title": "",
+    "subtitle": "",
+    "kpiLabel": "Total Volume"
+  },
+  "axes": {
+    "xLabel": "Month",
+    "yLabel": "Value",
+    "yPrefix": "",
+    "ySuffix": "k",
+    "yMin": "",
+    "yMax": "",
+    "xRotation": 0,
+    "showXAxis": true,
+    "showYAxis": true
+  },
+  "geometry": {
+    "authenticAxes": true,
+    "curveType": "curveLinear",
+    "strokeWidth": 1.5,
+    "pointRadius": 3.5,
+    "showPoints": false,
+    "areaOpacity": 0.35,
+    "gradientFill": false,
+    "showGrid": true,
+    "dashedGrid": false,
+    "innerRadiusPct": 62,
+    "cornerRadius": 0,
+    "padAngle": 0.005,
+    "sliceBorderWidth": 1,
+    "showSliceLabels": true,
+    "showCenterKpi": true,
+    "cardRadius": 0,
+    "cardPadding": 16,
+    "fontFamily": "system-ui, -apple-system, sans-serif",
+    "legendPosition": "top",
+    "transitionMs": 550
+  },
+  "breakpoints": CHART_BREAKPOINTS
 });
-
-const width = 400;
-const height = 400;
-const radius = Math.min(width, height) / 2;
-
-const svg = d3.select("#portfolio-chart")
-    .append("svg")
-    .attr("width", width)
-    .attr("height", height)
-    .attr("viewBox", [-width / 2, -height / 2, width, height]);
-
-// Give zero values a small visual weight (e.g., 1.5% of total) so a sliver renders
-const total = d3.sum(data, d => d.value);
-const minVisualValue = total > 0 ? total * 0.015 : 1;
-
-const pie = d3.pie()
-    .sort(null)
-    .value(d => d.value > 0 ? d.value : minVisualValue);
-
-const arc = d3.arc()
-    .innerRadius(radius * 0.5)
-    .outerRadius(radius - 10)
-    .padAngle(0.02);
-
-const color = d3.scaleOrdinal()
-    .domain(data.map(d => d.name))
-    .range(d3.schemeTableau10);
-
-const arcs = pie(data);
-
-// 1. Draw the slices
-svg.append("g")
-    .selectAll("path")
-    .data(arcs)
-    .join("path")
-    .attr("fill", d => color(d.data.name))
-    .attr("d", arc);
-
-// 2. Draw labels directly on the slices
-svg.append("g")
-    .attr("text-anchor", "middle")
-    .selectAll("text")
-    .data(arcs)
-    .join("text")
-    .attr("transform", d => `translate(${arc.centroid(d)})`)
-    .attr("dy", "0.35em")
-    .style("font-size", "12px")
-    .style("font-weight", "600")
-    .style("fill", "#fff")
-    .text(d => `${d.data.name}: ${d.data.value}%`); // Uses original value (0)
-
-
 </script>
 {% endblock %}
