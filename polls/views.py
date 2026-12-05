@@ -55,13 +55,13 @@ def signup(request):
         if password == confirm_password:
             user = User.objects.create_user(username=username, email=email, password=password)
     
-            
-            buy_stock(user.id, "AMZN", 3, 150.13)
-            buy_stock(user.id, "NVDA", 10, 168.50)
-            buy_stock(user.id, "CHWY", 5, 168.50)
-            buy_stock(user.id, "DVN", 9, 168.50)
-            buy_stock(user.id, "CLF", 8, 168.50)
-            buy_stock(user.id, "AMD", 5, 168.50) 
+            ###### Account Services Question ####
+            # buy_stock(user.id, "AMZN", 3, 150.13)
+            # buy_stock(user.id, "NVDA", 10, 168.50)
+            # buy_stock(user.id, "CHWY", 5, 168.50)
+            # buy_stock(user.id, "DVN", 9, 168.50)
+            # buy_stock(user.id, "CLF", 8, 168.50)
+            # buy_stock(user.id, "AMD", 5, 168.50) 
 
             return redirect('index')  # Redirect to the login page after successful signup
 
