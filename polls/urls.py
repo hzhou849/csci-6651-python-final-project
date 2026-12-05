@@ -10,4 +10,5 @@ urlpatterns = [
     path("dashboard/", views.dashboard, name="dashboard"),
     path("logout/", views.logout_view, name="logout"),
     path("diversity/", views.diversity, name="diversity"),
+    path("stock/<str:ticker>/", views.stock, name="stock")
 ]

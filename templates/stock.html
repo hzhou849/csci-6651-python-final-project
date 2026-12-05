@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+
+
+{% block head %}
+
+{% endblock %}
+
+
+{% block content %}
+<div class="row">
+    <div class="col-md-4 col-sm-12">
+        <h2>{stock.ticker}</h2>
+    </div>
+     <div class="col-md-4 col-sm-12">
+        <h2>{stock.name}</h2>
+    </div>
+     <div class="col-md-4 col-sm-12">
+        <h2>{stock.price}</h2>
+    </div>
+</div>
+
+<div class="row">
+    <div class="col-md-12">
+        <div id="stock-chart"></div>
+    </div>
+</div>
+
+<div class="row">
+    <div class="col-md-12 col-sm-6">
+        <h3>Holdings:</h3>
+        <p>{holdings}</p>
+    </div>
+    <div class="col-md-12 col-sm-6">
+        <h3>Market Value:</h3>
+        <p>{stock.market_value}</p>
+    </div>
+    <div class="col-md-12 col-sm-6">
+        <h3>Avg. Cost:</h3>
+        <p>{stock.avg_cost}</p>
+    </div>
+    <div class="col-md-12 col-sm-6">
+        <h3>Diversity?:</h3>
+        <!-- <p>{diversity}</p> -->
+    </div>
+</div>
+{% endblock %}
+
+
+{% block javascript %}
+<script>
+    // chart code here
+</script>
+{% endblock %}
