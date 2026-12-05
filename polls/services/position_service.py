@@ -243,7 +243,8 @@ def sell_stock(account_id, ticker_id, quantity, price, trade_time=None):
         # Only change the row if it still has the quantity and cost we just
         # read, so two sales at the same time can't sell the same shares.
         same_position = Position.objects.filter(
-            account_id=account_id, ticker_id=ticker_id, quantity=held, total_cost=total_cost
+            # account_id=account_id, ticker_id=ticker_id, quantity=held, total_cost=total_cost: I had to delete total_cost
+            account_id=account_id, ticker_id=ticker_id, quantity=held
         )
         if quantity == held:
             cost_of_sold = total_cost

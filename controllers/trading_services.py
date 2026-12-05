@@ -1,0 +1,205 @@
+"""
+Transactions wrapper class to help the GUI and invokes 
+"""
+from __future__ import annotations # To allow large dict{} types
+
+from datetime import datetime, timezone as dt_timezone
+from decimal import Decimal
+from polls.models import Account, CTransaction, Position, Stock
+from polls.services.account_service import create_account, deposit, withdraw, get_account
+from polls.services.position_service import get_all_positions, buy_stock, sell_stock
+from controllers.yf_stock import *
+import time
+import re
+from typing import List,  Any
+
+# Exception handling
+from config.exceptions import TradeError, AccountInfoError
+from config.helpers import validate_ticker
+
+from config.logger import get_logger
+
+logger = get_logger(__name__)
+
+    
+class TradingServices():
+    """
+    Trading services for the GUI front end
+    """
+
+    @staticmethod
+    def _validate_account(account_id: int):
+        if account_id is None or account_id <= 0:
+            raise AccountInfoError("Invalid or missing account id")
+
+
+    def create_account(self,name:str, initial_amt=0):
+        """
+        Creates a new trading account
+
+        Args:
+            name: The name for the account
+            intial_deposit: The initial amount to deposit in account
+
+        Returns:
+            the account_id number; 
+        """
+        if name is None:
+            raise AccountInfoError("Invalid account name")
+
+        
+        acct_id = create_account(name, initial_deposit=initial_amt)["account_id"]
+        time.sleep(3) # TIme delay seems to be required to successfuly create the account
+
+        return acct_id
+
+
+    def get_account_info(self, account_id) -> dict[str, any]:
+        """
+        Returns a current account specs
+
+        """
+        return get_account(account_id)
+
+
+
+    def deposit(self, account_id:int, amount:float) -> dict[str, any]:
+        """
+        deposit cash into account_id
+
+        Args:
+            account_id: the account to deposit funds into
+            amount: amount to deposit
+
+        Returns: 
+             Account dictionary[acct_id, amount ]
+        """
+
+        self._validate_account(account_id)
+
+        return deposit( account_id, amount )
+    
+
+    def withdraw(self, account_id:int, amount:float) -> dict[str, any]:
+        """
+        withdraws funds into account_id
+
+        Args:
+                account_id: the account to withdraw funds into
+                amount: amount to withdraw
+
+        Returns: 
+                Account dictionary[acct_id, amount ]
+        """
+
+        self._validate_account(account_id)
+        
+        return withdraw( account_id, amount )
+
+
+
+    def buy(self, account_id:int , ticker:str, quantity:int) -> dict[str, any]:
+        """
+        Buys a stock at current price for the specified account. 
+
+        Args:
+            account_id: The account id 
+            ticker: stock ticker symbol
+            quantity: the volume to buy
+
+        Returns:
+            Position list 
+        """
+        
+        self._validate_account(account_id)
+        validate_ticker(ticker)
+    
+        # Get the latest price from yfinance
+        stock = yf.Ticker(ticker)
+        current_price = round(stock.fast_info.last_price,2)
+
+        if current_price < 0 and not isinstance(int, float):
+            raise TradeError(f"invalid price for stock ticker: {ticker}; val:{current_price}")
+
+        buy_stock(account_id, ticker, quantity, current_price )
+
+
+
+    def sell(self, account_id:int, ticker:str, quantity:int) ->dict[str, any]:
+        """
+        Sell stock from an account
+
+        Args:
+            account_id: The account id 
+            ticker: stock ticker symbol
+            quantity: the volume to sell
+
+        Returns:
+            Dictionary {position, account{}, realized_potential}
+        """
+        self._validate_account(account_id)
+        validate_ticker(ticker)
+
+
+        stock = yf.Ticker(ticker)
+        current_price = round(stock.fast_info.last_price,2)
+        logger.info(current_price)
+
+        if current_price < 0 and not isinstance(int, float):
+            raise TradeError(f"invalid price for stock ticker: {ticker}; val:{current_price}")
+
+        status = sell_stock(account_id, ticker, quantity, current_price)
+
+        return status
+
+
+    
+    def get_account_positions(self, account_id) -> dict[str, any]:
+        """
+        Returns: All stocks held by the current account_id [ticker_id, quantity]
+
+        """
+
+        self._validate_account(account_id)
+        return get_all_positions(account_id)
+
+
+    
+    def get_sector_percent(self, stock_list: list[dict[int, Any]]) -> list[dict[str, float]]:
+        """
+        Gets the sector:% breakdown by calculating the total price of each sector divided
+        by the total portfolio value
+
+        Args:
+            stock_list: list of held stocks from calling services.get_all_positions()
+        
+        Returns:
+            list[dict[sector, %]]
+        """
+
+        sector_tally = {} # Dictionary to hold unique sectors and their total price
+
+        # Get the entire portfolio total
+        portfolio_total = sum([item["total_cost"] for item in stock_list])
+        print(portfolio_total)
+
+        # Organize the total price by sector
+        for stock in stock_list:
+            # Get the sector from yfinance
+            sec = yf.Ticker(stock["ticker_id"]).info.get("sector")
+            cost = stock["total_cost"]
+            sector_tally[sec] = sector_tally.get(sec, 0) + cost
+
+        sec_percent_list = []
+        for key, val in sector_tally.items():
+            sec_percent_list.append({key:float(val / portfolio_total) * 100 })
+        
+        return sec_percent_list
+
+
+
+
+    
+
+    
+        

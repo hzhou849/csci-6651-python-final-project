@@ -15,18 +15,9 @@ import re
 import yfinance as yf
 import pandas as pd
 from enum import Enum, StrEnum
+from config.exceptions import TradeError, InvalidTickerError, YfStockDataError
+from config.helpers import validate_ticker
 
-
-# --- Error handling ---
-class StockServiceError(Exception):
-    """Base exception for stock data retrieval errors."""
-    pass
-class InvalidTickerError(StockServiceError):
-    """Raised when ticker symbol input is invalid"""
-    pass
-class StockDataError(StockServiceError):
-    """Raised when historical data cannot be retrieved."""
-    pass
 
 
 # --- Enums ---
@@ -44,8 +35,10 @@ class HistoryPeriod(StrEnum):
     MAX     = "max"
 
 
+
+
 # --- Class ---
-class Stock:
+class YfStock:
     """
     Stock service interface class to retrieve stock data from yFinance
 
@@ -57,14 +50,19 @@ class Stock:
 
         self.ticker = ticker.strip().upper()
 
-        if not re.fullmatch( r"[A-Z0-9^][A-Z0-9.-]{0,19}", self.ticker):
-            raise InvalidTickerError("Invalid ticker symbol format")
+        # if not re.fullmatch( r"[A-Z0-9^][A-Z0-9.-]{0,19}", self.ticker):
+        #     raise InvalidTickerError("Invalid ticker symbol format")
+        validate_ticker(ticker)
 
         self.stock = yf.Ticker(self.ticker)
 
-
-    def get_current_price(self):
-        return self.stock.fast_info["last_price"]
+    @staticmethod
+    def get_current_price(self, ticker:str) -> float:
+        """
+        Get this instance's current stock price
+        """
+        validate_ticker(ticker)
+        return round(self.stock.fast_info.last_price,2)
     
 
 
@@ -82,10 +80,10 @@ class Stock:
             history = self.stock.history(period=period, interval=interval, auto_adjust=True)
 
         except Exception as err:
-            raise StockDataError(f"Failed to retrieve data for : {self.ticker}") from err
+            raise YfStockDataError(f"Failed to retrieve data for : {self.ticker}") from err
 
         if history.empty:
-            raise StockDataError(f"No valid data available for: {self.ticker}")
+            raise YfStockDataError(f"No valid data available for: {self.ticker}")
 
         # history = history.copy
 
@@ -136,7 +134,6 @@ class Stock:
             "52High" : round(self.stock.fast_info.get("yearHigh"),2),
             "52Low" : round(self.stock.fast_info.get("yearLow"),2)
         }
-
 
 
 
@@ -192,7 +189,7 @@ def tester():
     Quick example of how to use this class
     """
 
-    stock = Stock("NVDA")
+    stock = YfStock("NVDA")
     history = stock.get_history(HistoryPeriod.DAYS_1)
 
     print(stock)
