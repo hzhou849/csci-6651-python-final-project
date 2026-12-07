@@ -7,7 +7,7 @@ from datetime import datetime, timezone as dt_timezone
 from decimal import Decimal
 from polls.models import Account, CTransaction, Position, Stock
 from polls.services.account_service import create_account, deposit, withdraw, get_account
-from polls.services.position_service import get_all_positions, buy_stock, sell_stock
+from polls.services.position_service import get_all_positions, get_position, buy_stock, sell_stock
 from controllers.yf_stock import *
 import time
 import re
@@ -98,6 +98,43 @@ class TradingServices():
 
 
 
+    def get_current_price(self, ticker:str) -> float:
+        """
+        Returns the latest price for a stock ticker, rounded to 2 decimals
+        """
+        validate_ticker(ticker)
+        return round(yf.Ticker(ticker).fast_info.last_price, 2)
+
+
+    def get_price_history(self, ticker:str, period: HistoryPeriod = HistoryPeriod.MONTH_1) -> list[dict[str, Any]]:
+        """
+        Returns the daily closing prices for a ticker in chart series format
+
+        Returns:
+            [{"id": TICKER, "values": [{"label": "YYYY-MM-DD", "value": close}, ...]}]
+        """
+        history = YfStock(ticker).get_history(period)
+        values = [
+            {"label": date.strftime("%Y-%m-%d"), "value": round(float(close), 2)}
+            for date, close in history["Close"].items()
+        ]
+        return [{"id": ticker.upper(), "values": values}]
+
+
+    def get_portfolio_history(self, account_id:int, period: HistoryPeriod = HistoryPeriod.DAYS_5) -> list[dict[str, Any]]:
+        """
+        Returns the daily closing price history of every stock the account holds,
+        in chart series format (one series per ticker)
+
+        Returns:
+            [{"id": TICKER, "values": [{"label": "YYYY-MM-DD", "value": close}, ...]}, ...]
+        """
+        series = []
+        for position in self.get_account_positions(account_id):
+            series.extend(self.get_price_history(position["ticker_id"], period))
+        return series
+
+
     def buy(self, account_id:int , ticker:str, quantity:int) -> dict[str, any]:
         """
         Buys a stock at current price for the specified account. 
@@ -114,9 +151,7 @@ class TradingServices():
         self._validate_account(account_id)
         validate_ticker(ticker)
     
-        # Get the latest price from yfinance
-        stock = yf.Ticker(ticker)
-        current_price = round(stock.fast_info.last_price,2)
+        current_price = self.get_current_price(ticker)
 
         if current_price < 0 and not isinstance(int, float):
             raise TradeError(f"invalid price for stock ticker: {ticker}; val:{current_price}")
@@ -141,8 +176,7 @@ class TradingServices():
         validate_ticker(ticker)
 
 
-        stock = yf.Ticker(ticker)
-        current_price = round(stock.fast_info.last_price,2)
+        current_price = self.get_current_price(ticker)
         logger.info(current_price)
 
         if current_price < 0 and not isinstance(int, float):
@@ -154,6 +188,37 @@ class TradingServices():
 
 
     
+    def get_stock(self, account_id, ticker:str) -> dict[str, any]:
+        """
+        Returns the company name, current price, and the account's holdings of a stock
+
+        Args:
+            account_id: the account whose holdings to show
+            ticker: stock ticker symbol
+
+        Returns:
+            dict with ticker, name, current_price, quantity, market_value, avg_cost
+            (quantity, market_value and avg_cost are 0 / None when nothing is held)
+        """
+        validate_ticker(ticker)
+        ticker = ticker.strip().upper()
+
+        name = YfStock(ticker).get_company_info()["name"]
+        current_price = self.get_current_price(ticker)
+
+        position = get_position(account_id, ticker)
+        quantity = position["quantity"] if position else 0
+        avg_cost = position["average_price"] if position else None
+
+        return {
+            "ticker": ticker,
+            "name": name,
+            "current_price": current_price,
+            "quantity": quantity,
+            "market_value": round(current_price * quantity, 2),
+            "avg_cost": avg_cost,
+        }
+
     def get_account_positions(self, account_id) -> dict[str, any]:
         """
         Returns: All stocks held by the current account_id [ticker_id, quantity]
@@ -181,7 +246,9 @@ class TradingServices():
 
         # Get the entire portfolio total
         portfolio_total = sum([item["total_cost"] for item in stock_list])
-        print(portfolio_total)
+
+        if 0 == portfolio_total:
+            return []
 
         # Organize the total price by sector
         for stock in stock_list:
