@@ -1,5 +1,6 @@
 from decimal import Decimal, InvalidOperation
 
+from django.contrib.auth.models import User
 from django.db import transaction
 from django.db.models import F
 
@@ -47,7 +48,7 @@ def get_account(account_id):
     return _account_to_dict(account) if account else None
 
 
-def create_account(account_name, initial_deposit=0):
+def create_account(account_name, initial_deposit=10000, user=None):
     """
     Create a new account and return it as a dict.
 
@@ -73,6 +74,7 @@ def create_account(account_name, initial_deposit=0):
     # All or nothing: either the account and its deposit are both saved, or neither.
     with transaction.atomic():
         account = Account.objects.create(
+            user=user,
             account_name=account_name,
             cash_balance=initial_deposit,
         )
@@ -84,6 +86,15 @@ def create_account(account_name, initial_deposit=0):
             )
 
     return _account_to_dict(account)
+
+
+def create_user_account(username, email, password):
+    if User.objects.filter(username=username).exists():
+        raise ValueError(f"username {username!r} is already taken")
+
+    with transaction.atomic():
+        user = User.objects.create_user(username=username, email=email, password=password)
+        return create_account(username, user=user)
 
 
 def deposit(account_id, amount):

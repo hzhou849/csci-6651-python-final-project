@@ -92,7 +92,7 @@ class YfStock:
         return history
 
 
-    def get_comapny_info(self) -> dict:
+    def get_company_info(self) -> dict:
         """
         Gets the company infomration 
 
@@ -102,13 +102,10 @@ class YfStock:
 
         info = self.stock.get_info()
 
-        # for keys in sorted(info.keys()):
-        #     print(f"keys: {keys}")
-
-        # return {
-        #     "ticker": self.ticker,
-        #     "name" :
-        # }
+        return {
+            "ticker": self.ticker,
+            "name": info.get("longName") or info.get("shortName") or self.ticker,
+        }
 
     def key_statistics(self) -> dict:
         """
@@ -227,7 +224,7 @@ def tester():
 
 
     print(f"Latest price: {stock.get_current_price()}")
-    print(f"Get company info: {stock.get_comapny_info()}")
+    print(f"Get company info: {stock.get_company_info()}")
     print(f"get key statistics: {stock.key_statistics()}")
 
  

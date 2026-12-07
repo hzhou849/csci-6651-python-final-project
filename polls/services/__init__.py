@@ -12,6 +12,7 @@ Example:
 
 from .account_service import (
     create_account,
+    create_user_account,
     delete_account,
     deposit,
     get_account,
@@ -32,6 +33,7 @@ from .transaction_service import get_all_transactions, get_transaction
 __all__ = [
     "buy_stock",
     "create_account",
+    "create_user_account",
     "delete_account",
     "deposit",
     "get_account",

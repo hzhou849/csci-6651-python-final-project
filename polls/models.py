@@ -17,6 +17,7 @@ class Stock(models.Model):
 
 class Account(models.Model):
     account_id = models.BigAutoField(primary_key=True)
+    user = models.ForeignKey("auth.User", on_delete=models.CASCADE)
     account_name = models.CharField(max_length=100)
     created_at = models.DateTimeField(auto_now_add=True)
     cash_balance = models.DecimalField(max_digits=18, decimal_places=2, default=Decimal("0.00"))

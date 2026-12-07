@@ -1,0 +1,175 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block head %}
+
+{% endblock %}
+
+
+{% block content %}
+<div class="row">
+    <div class="col-md-16 col-sm-12 p-2">
+        <h2>Invested Balance: ${{ invested_balance }}</h2>
+    </div>
+
+    <div class="col-md-16 col-sm-12 p-2">
+        <h2>Buying Power: ${{ buying_power }}</h2>
+    </div>
+
+    <div class="col-sm-12 card align-items-centerp-2">
+        <div id="portfolio-chart"></div>
+    </div>
+    
+    <div class="col card align-items-center p-2">    
+        <div class="btn-group" id="period-buttons">
+            <button class="btn btn-outline-primary" data-period="1d">1D</button>
+            <button class="btn btn-primary text-warning" data-period="5d">5D</button>
+            <button class="btn btn-outline-primary" data-period="1mo">1M</button>
+            <button class="btn btn-outline-primary" data-period="3mo">3M</button>
+            <button class="btn btn-outline-primary" data-period="6mo">6M</button>
+            <button class="btn btn-outline-primary" data-period="1y">1Y</button>
+            <button class="btn btn-outline-primary" data-period="5y">5Y</button>
+            <button class="btn btn-outline-primary" data-period="max">MAX</button>
+
+        </div>        
+    </div>
+</div>
+
+<div class="row">
+    <div class="col-md-12 p-2">
+        <h2>My Holdings</h2>
+    </div>
+    <div class="col-md-12 card p-2">
+        <table class="table table-striped">
+            <thead>
+                <tr>
+                    <th>Symbol</th>
+                    <th>Shares</th>
+                    <th>Avg. Price</th>
+                    <th>Total Value</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for holding in holdings %}
+                <tr>
+                    <td>{{ holding.symbol }}</td>
+                    <td>{{ holding.shares }}</td>
+                    <td>${{ holding.price }}</td>
+                    <td>${{ holding.total_value }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    
+</div>
+
+<div class="row g-3">
+    <div class="col-md-12 p-2">
+        <h2>My News</h2ß>
+    </div>
+    <div class="col-md-6 card p-2">
+        <h4>My Transactions</h4>
+        <p>Lorem Ipsum</p>
+    </div>
+    <div class="col-md-6 card p-2">
+        <h4>My Transactions</h4>
+        <p>Lorem Ipsum</p>
+    </div>
+    <div class="col-md-6 card p-2">
+        <h4>My Transactions</h4>
+        <p>Lorem Ipsum</p>
+    </div>
+    <div class="col-md-6 card p-2">
+        <h4>My Transactions</h4>
+        <p>Lorem Ipsum</p>
+    </div>
+    <div class="col-md-6 card p-2">
+        <h4>My Transactions</h4>
+        <p>Lorem Ipsum</p>
+    </div>
+    <div class="col-md-6 card p-2">
+        <h4>Read More...</h4>
+    </div>
+</div>
+
+<div class="row">
+    <div class="col-md-6 card p-2">
+        <h2>My Transactions</h2>
+    </div>
+{% endblock %}
+
+
+{% block javascript %}
+<script type="module">
+import { initChart, updateChart, buildPlaceholderSeries } from "{% static 'javascript/sau_line_chart.js' %}";
+import { CHART_BREAKPOINTS } from "{% static 'javascript/sau_base.js' %}";
+
+const myChart = initChart('#portfolio-chart', buildPlaceholderSeries(7), {
+  "themeId": "default-d3",
+  "chartType": "line",
+  "responsiveMode": "media",
+  "palette": [
+    "#4682b4",
+    "#ff7f0e",
+    "#2ca02c",
+    "#d62728",
+    "#9467bd",
+    "#8c564b"
+  ],
+  "surface": {
+    "stageBg": "#ffffff",
+    "cardSurface": "#ffffff",
+    "cardBorder": "#e5e7eb",
+    "gridColor": "#e5e5e5",
+    "textPrimary": "#111111",
+    "textMuted": "#333333",
+    "tooltipBg": "#ffffff",
+    "tooltipText": "#111111",
+    "flatCard": true
+  },
+  "typography": {
+    "fontFamily": "system-ui, -apple-system, sans-serif"
+  },
+  "geometry": {
+    "authenticAxes": true,
+    "curveType": "curveLinear",
+    "strokeWidth": 1.5,
+    "pointRadius": 3.5,
+    "showPoints": false,
+    "areaOpacity": 0.35,
+    "gradientFill": false,
+    "showGrid": true,
+    "dashedGrid": false,
+    "innerRadiusPct": 62,
+    "cornerRadius": 0,
+    "padAngle": 0.005,
+    "sliceBorderWidth": 1,
+    "showSliceLabels": true,
+    "showCenterKpi": true,
+    "cardRadius": 0,
+    "cardPadding": 16,
+    "fontFamily": "system-ui, -apple-system, sans-serif",
+    "legendPosition": "top",
+    "transitionMs": 550
+  },
+  "breakpoints": CHART_BREAKPOINTS
+});
+
+async function loadPeriod(period) {
+  const series = await fetch(`/get_dashboard_chart/{{ user.id }}/?period=${period}`).then(response => response.json());
+  updateChart(myChart, series);
+}
+
+// Highlight the selected period button and redraw the chart for it
+$("#period-buttons button").on("click", function () {
+  const period = $(this).data("period");
+  $("#period-buttons button")
+    .removeClass("btn-primary text-warning").addClass("btn-outline-primary");
+  $(this).removeClass("btn-outline-primary").addClass("btn-primary text-warning");
+  loadPeriod(period);
+});
+
+loadPeriod("1W");
+</script>
+{% endblock %}

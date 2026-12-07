@@ -1,0 +1,97 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block head %}
+
+{% endblock %}
+
+
+{% block content %}
+<div class="row">
+    <div class="col-md-12 card">
+        <h2>My Portfolio</h2>
+        <div class="card">
+            <div id="portfolio-chart"></div>
+        </div>
+    </div>
+</div>
+{% endblock %} 
+
+
+{% block javascript %}
+<script type="module">
+import { initChart, updateChart, buildPlaceholderSlices } from "{% static 'javascript/sau_pie_chart.js' %}";
+import { CHART_BREAKPOINTS } from "{% static 'javascript/sau_base.js' %}";
+
+const myChart = initChart('#portfolio-chart', buildPlaceholderSlices(),
+{
+  "themeId": "default-d3",
+  "chartType": "pie",
+  "responsiveMode": "media",
+  "palette": [
+    "#4682b4",
+    "#ff7f0e",
+    "#2ca02c",
+    "#d62728",
+    "#9467bd",
+    "#8c564b"
+  ],
+  "surface": {
+    "stageBg": "#ffffff",
+    "cardSurface": "#ffffff",
+    "cardBorder": "#e5e7eb",
+    "gridColor": "#e5e5e5",
+    "textPrimary": "#111111",
+    "textMuted": "#333333",
+    "tooltipBg": "#ffffff",
+    "tooltipText": "#111111",
+    "flatCard": true
+  },
+  "typography": {
+    "fontFamily": "system-ui, -apple-system, sans-serif"
+  },
+  "labels": {
+    "title": "",
+    "subtitle": "",
+    "kpiLabel": "Total Volume"
+  },
+  "axes": {
+    "xLabel": "Month",
+    "yLabel": "Value",
+    "yPrefix": "",
+    "ySuffix": "k",
+    "yMin": "",
+    "yMax": "",
+    "xRotation": 0,
+    "showXAxis": true,
+    "showYAxis": true
+  },
+  "geometry": {
+    "authenticAxes": true,
+    "curveType": "curveLinear",
+    "strokeWidth": 1.5,
+    "pointRadius": 3.5,
+    "showPoints": false,
+    "areaOpacity": 0.35,
+    "gradientFill": false,
+    "showGrid": true,
+    "dashedGrid": false,
+    "innerRadiusPct": 62,
+    "cornerRadius": 0,
+    "padAngle": 0.005,
+    "sliceBorderWidth": 1,
+    "showSliceLabels": true,
+    "showCenterKpi": true,
+    "cardRadius": 0,
+    "cardPadding": 16,
+    "fontFamily": "system-ui, -apple-system, sans-serif",
+    "legendPosition": "top",
+    "transitionMs": 550
+  },
+  "breakpoints": CHART_BREAKPOINTS
+});
+
+const initialData = await fetch('/get_diversity_chart/{{ user.id }}/').then(response => response.json());
+updateChart(myChart, initialData);
+</script>
+{% endblock %}
