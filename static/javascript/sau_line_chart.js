@@ -1,4 +1,5 @@
 import * as d3 from 'd3';
+import { resolveBreakpoint } from './sau_base.js';
 
 export const DEFAULT_CONFIG = {
   "themeId": "default-d3",
@@ -192,6 +193,21 @@ export function updateChart(chartInstance, newData, options = { animate: true })
 /**
  * Clean up ResizeObserver and remove SVG DOM nodes.
  */
+/**
+ * Build a zero-valued line series over the last `days` calendar days.
+ * Used to draw an empty chart before the real data arrives.
+ * @param {number} days - Number of days, ending today
+ */
+export function buildPlaceholderSeries(days = 7) {
+  const values = [];
+  for (let i = days - 1; i >= 0; i--) {
+    const d = new Date();
+    d.setDate(d.getDate() - i);
+    values.push({ label: d.toLocaleDateString('en-CA'), value: 0 }); // en-CA gives YYYY-MM-DD
+  }
+  return [{ id: 'placeholder', values }];
+}
+
 export function destroyChart(chartInstance) {
   if (chartInstance?.observer) chartInstance.observer.disconnect();
   if (chartInstance?.svg) chartInstance.svg.remove();

@@ -1,4 +1,5 @@
 import * as d3 from 'd3';
+import { resolveBreakpoint } from './sau_base.js';
 
 export const DEFAULT_CONFIG = {
   "themeId": "default-d3",
@@ -104,24 +105,6 @@ export const DEFAULT_CONFIG = {
   }
 };
 
-/**
- * Resolve active Bootstrap 6.0 breakpoint tier from measured container width.
- */
-export function resolveBreakpoint(widthPx, config = DEFAULT_CONFIG) {
-  const tiers = [
-    { key: 'xs',  minWidth: 0 },
-    { key: 'sm',  minWidth: 576 },
-    { key: 'md',  minWidth: 768 },
-    { key: 'lg',  minWidth: 992 },
-    { key: 'xl',  minWidth: 1200 },
-    { key: '2xl', minWidth: 1400 },
-  ];
-  let active = tiers[0];
-  for (const t of tiers) {
-    if (widthPx >= t.minWidth) active = t;
-  }
-  return { key: active.key, ...(config.breakpoints[active.key] || config.breakpoints.md) };
-}
 
 /**
  * Initialize a responsive D3 v7 chart inside a DOM selector (e.g. '#my_chart').
@@ -234,28 +217,70 @@ export function updateChart(chartInstance, newData, options = { animate: true })
       .transition().duration(duration)
       .attr('d', d => lineGen(d.values));
   } else {
-    const radius = Math.min(width, height) / 2 - 16;
+    // Pie sits on the left; the key is drawn in the space to its right
+    const legendWidth = Math.min(180, Math.floor(width * 0.4));
+    const pieWidth = width - legendWidth;
+    const radius = Math.min(pieWidth, height) / 2 - 16;
     const innerR = config.chartType === 'donut' ? radius * (config.geometry.innerRadiusPct / 100) : 0;
-    rootG.attr('transform', `translate(${width / 2},${height / 2})`);
+    const cx = pieWidth / 2;
+    const cy = height / 2;
+
+    const pieG = rootG.selectAll('g.d3-pie').data([null]).join('g')
+      .attr('class', 'd3-pie')
+      .attr('transform', `translate(${cx},${cy})`);
 
     const pie = d3.pie().value(d => d.value).sort(null).padAngle(config.geometry.padAngle);
     const arc = d3.arc().innerRadius(innerR).outerRadius(radius).cornerRadius(config.geometry.cornerRadius);
+    const colorFor = (_, i) => config.palette[i % config.palette.length];
 
-    rootG.selectAll('path.d3-slice')
+    pieG.selectAll('path.d3-slice')
       .data(pie(newData), d => d.data.id)
       .join('path')
       .attr('class', 'd3-slice')
-      .attr('fill', (_, i) => config.palette[i % config.palette.length])
+      .attr('fill', colorFor)
       .attr('stroke', config.surface.cardSurface)
       .attr('stroke-width', config.geometry.sliceBorderWidth)
       .transition().duration(duration)
       .attr('d', arc);
+
+    // Key: one row per slice with a color swatch, the sector name and its percent
+    const rowHeight = 20;
+    const keyTop = Math.max(8, (height - newData.length * rowHeight) / 2);
+    const keyLeft = pieWidth + 8;
+    const fontSize = bp.fontSize || 11;
+
+    const key = rootG.selectAll('g.d3-legend').data([null]).join('g')
+      .attr('class', 'd3-legend')
+      .attr('transform', `translate(${keyLeft},${keyTop})`);
+
+    const rows = key.selectAll('g.d3-legend-row')
+      .data(newData, d => d.id)
+      .join(enter => {
+        const g = enter.append('g').attr('class', 'd3-legend-row');
+        g.append('rect').attr('width', 12).attr('height', 12).attr('rx', 2);
+        g.append('text').attr('x', 18).attr('y', 10).attr('class', 'd3-legend-text');
+        return g;
+      })
+      .attr('transform', (_, i) => `translate(0,${i * rowHeight})`);
+
+    rows.select('rect').attr('fill', (_, i) => config.palette[i % config.palette.length]);
+    rows.select('text')
+      .style('font-size', `${fontSize}px`)
+      .style('fill', config.surface.textPrimary)
+      .text(d => `${d.id} (${Number(d.value).toFixed(1)}%)`);
   }
 }
 
 /**
  * Clean up ResizeObserver and remove SVG DOM nodes.
  */
+/**
+ * Build a single zero-valued slice. Used to draw an empty pie before the real data arrives.
+ */
+export function buildPlaceholderSlices() {
+  return [{ id: 'placeholder', value: 0 }];
+}
+
 export function destroyChart(chartInstance) {
   if (chartInstance?.observer) chartInstance.observer.disconnect();
   if (chartInstance?.svg) chartInstance.svg.remove();

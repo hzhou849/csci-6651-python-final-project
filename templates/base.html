@@ -4,9 +4,17 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>{title}</title>
+    <title>{{title}}</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.9/dist/css/bootstrap.min.css" rel="stylesheet">    
     <link rel="stylesheet" href="{% static 'css/theme.css' %}">
+    <!-- Lets the bare 'd3' import in the chart modules resolve in the browser -->
+    <script type="importmap">
+    {
+        "imports": {
+            "d3": "https://cdn.jsdelivr.net/npm/d3@7/+esm"
+        }
+    }
+    </script>
     {%block head %}{% endblock %}
 </head>
 
@@ -33,6 +41,25 @@
                 </li>
             </ul>
         </div>
+        <form id="ticker-search-form" class="d-flex ms-auto">
+            <div class="input-group">
+                <input id="ticker-search" class="form-control" type="search" name="ticker" placeholder="Search" aria-label="Search"
+                       maxlength="5">
+                <button id="ticker-search-button" class="btn btn-outline-secondary" type="button">Search</button>
+            </div>
+        </form>
+
+        <div class="modal fade" id="ticker-invalid-modal" tabindex="-1" aria-hidden="true">
+            <div class="modal-dialog modal-dialog-centered">
+                <div class="modal-content">
+                    <div class="modal-header">
+                        <h5 class="modal-title">Warning</h5>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                    </div>
+                    <div class="modal-body">Ticker Invalid</div>
+                </div>
+            </div>
+        </div>
         {% endif %}
     </nav>  
 
@@ -44,6 +71,35 @@
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.9/dist/js/bootstrap.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/d3@7"></script>
 <script src="{% static 'javascript/sau_base.js' %}"></script>
+{% if request.user.is_authenticated %}
+<script>
+$(function () {
+    function showInvalidTicker() {
+        bootstrap.Modal.getOrCreateInstance("#ticker-invalid-modal").show();
+    }
+
+    function searchTicker() {
+        const ticker = $("#ticker-search").val().trim();
+        $.getJSON("{% url 'search_stock' %}", { ticker: ticker })
+            .done((data) => {
+                if (data.Results) {
+                    window.location.href = "/stock/" + encodeURIComponent(ticker.toUpperCase()) + "/";
+                } else {
+                    showInvalidTicker();
+                }
+            })
+            .fail(showInvalidTicker);
+    }
+
+    $("#ticker-search-button").on("click", searchTicker);
+    // Pressing Enter in the search box should behave like clicking Search
+    $("#ticker-search-form").on("submit", (event) => {
+        event.preventDefault();
+        searchTicker();
+    });
+});
+</script>
+{% endif %}
 {% block javascript %}{% endblock %}
 </body>
 </html>
