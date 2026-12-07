@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load static %}
 
 {% block head %}
 
@@ -7,26 +8,22 @@
 
 {% block content %}
 <div class="row">
-    <div class="col-md-6 card">
+    <div class="col-md-12 card">
         <h2>My Portfolio</h2>
         <div class="card">
             <div id="portfolio-chart"></div>
         </div>
     </div>
-    <div class="col-md-6 card">
-        <h2>Missing Sectors</h2>
-        <div class="card">
-            <ul id="missing-sectors" class="list-group">
-            </ul>
-        </div>
 </div>
 {% endblock %} 
 
 
 {% block javascript %}
-<script>
-const initialData = await fetch('/get_portfolio_chart/' + getCookie('sau_id')).then(response => response.json());
-const myChart = initChart('#portfolio-chart', initialData, 
+<script type="module">
+import { initChart, updateChart, buildPlaceholderSlices } from "{% static 'javascript/sau_pie_chart.js' %}";
+import { CHART_BREAKPOINTS } from "{% static 'javascript/sau_base.js' %}";
+
+const myChart = initChart('#portfolio-chart', buildPlaceholderSlices(),
 {
   "themeId": "default-d3",
   "chartType": "pie",
@@ -93,5 +90,8 @@ const myChart = initChart('#portfolio-chart', initialData,
   },
   "breakpoints": CHART_BREAKPOINTS
 });
+
+const initialData = await fetch('/get_diversity_chart/{{ user.id }}/').then(response => response.json());
+updateChart(myChart, initialData);
 </script>
 {% endblock %}

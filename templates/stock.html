@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-
+{% load static %}
 
 {% block head %}
 
@@ -8,46 +8,93 @@
 
 {% block content %}
 <div class="row">
-    <div class="col-md-4 col-sm-12">
-        <h2>{stock.ticker}</h2>
+    <div class="col-md-4 col-sm-12 card m-2">
+        <h2>{{stock.ticker}}</h2>
     </div>
-     <div class="col-md-4 col-sm-12">
-        <h2>{stock.name}</h2>
+     <div class="col-md-4 col-sm-12 card m-2">
+        <h2>{{stock.name}}</h2>
     </div>
-     <div class="col-md-4 col-sm-12">
-        <h2>{stock.price}</h2>
+     <div class="col-md-4 col-sm-12 card m-2">
+        <h2>${{stock.current_price}}</h2>
     </div>
 </div>
 
 <div class="row">
-    <div class="col-md-12">
+    <div class="col-md-12 card m-2">
         <div id="stock-chart"></div>
     </div>
+
+    <div class="col card align-items-center m-2">    
+        <div class="btn-group" id="period-buttons">
+            <button class="btn btn-outline-primary" data-period="1d">1D</button>
+            <button class="btn btn-primary text-warning" data-period="5d">5D</button>
+            <button class="btn btn-outline-primary" data-period="1mo">1M</button>
+            <button class="btn btn-outline-primary" data-period="3mo">3M</button>
+            <button class="btn btn-outline-primary" data-period="6mo">6M</button>
+            <button class="btn btn-outline-primary" data-period="1y">1Y</button>
+            <button class="btn btn-outline-primary" data-period="5y">5Y</button>
+            <button class="btn btn-outline-primary" data-period="max">MAX</button>
+        </div>        
+    </div>
 </div>
 
 <div class="row">
-    <div class="col-md-12 col-sm-6">
+    <div class="col-md-12 col-sm-6 card m-2">
         <h3>Holdings:</h3>
-        <p>{holdings}</p>
+        <p>{{holdings}}</p>
     </div>
-    <div class="col-md-12 col-sm-6">
+    <div class="col-md-12 col-sm-6 card m-2">
         <h3>Market Value:</h3>
-        <p>{stock.market_value}</p>
+        <p>${{stock.market_value}}</p>
     </div>
-    <div class="col-md-12 col-sm-6">
+    <div class="col-md-12 col-sm-6 card m-2">
         <h3>Avg. Cost:</h3>
-        <p>{stock.avg_cost}</p>
-    </div>
-    <div class="col-md-12 col-sm-6">
-        <h3>Diversity?:</h3>
-        <!-- <p>{diversity}</p> -->
+        <p>${{stock.avg_cost}}</p>
     </div>
 </div>
+
+<nav class="navbar fixed-bottom navbar-light bg-light">
+  <div class="container-fluid">
+    <form id="trade-form" class="d-flex align-items-center gam-2">
+      {% csrf_token %}
+      <input type="hidden" name="account_id" value="{{ account_id }}">
+      <input type="number" name="quantity" min="1" step="1" value="1" class="form-control" style="width: 6rem;" required>
+      <button type="button" class="btn btn-success" data-url="{% url 'buy_stock' ticker %}">Buy</button>
+      <button type="button" class="btn btn-danger" data-url="{% url 'sell_stock' ticker %}">Sell</button>
+    </form>
+  </div>
+</nav>
 {% endblock %}
 
 
 {% block javascript %}
+<script type="module">
+import { initChart, updateChart, buildPlaceholderSeries, DEFAULT_CONFIG } from "{% static 'javascript/sau_line_chart.js' %}";
+import { CHART_BREAKPOINTS } from "{% static 'javascript/sau_base.js' %}";
+
+const stockChart = initChart("#stock-chart", buildPlaceholderSeries(7), { ...DEFAULT_CONFIG, breakpoints: CHART_BREAKPOINTS });
+
+async function loadPeriod(period) {
+  const series = await $.getJSON("/stock/{{ ticker|escapejs }}/chart/", { period: period });
+  updateChart(stockChart, series);
+}
+
+// Highlight the selected period button and redraw the chart for it
+$("#period-buttons button").on("click", function () {
+  $("#period-buttons button")
+    .removeClass("btn-primary text-warning").addClass("btn-outline-primary");
+  $(this).removeClass("btn-outline-primary").addClass("btn-primary text-warning");
+  loadPeriod($(this).data("period"));
+});
+
+loadPeriod("5d");
+</script>
+
 <script>
-    // chart code here
+$("#trade-form button").on("click", function () {
+    $.post($(this).data("url"), $("#trade-form").serialize())
+        .done((data) => console.log(data))
+        .fail((xhr) => console.error(xhr.responseText));
+});
 </script>
 {% endblock %}
