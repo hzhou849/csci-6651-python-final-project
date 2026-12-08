@@ -8,15 +8,24 @@
 
 {% block content %}
 <div class="row">
-    <div class="col-md-16 col-sm-12 p-2">
+    <div class="col-md-6 col-sm-12 p-2">
         <h2>Invested Balance: ${{ invested_balance|floatformat:2 }}</h2>
     </div>
 
-    <div class="col-md-16 col-sm-12 p-2">
+    <div class="col-md-6 col-sm-12 p-2">
         <h2>Buying Power: ${{ buying_power }}</h2>
     </div>
 
-    <div class="col-sm-12 card align-items-centerp-2">
+    <div class="col-md-12 col-sm-12 p-2">
+        <form id="cash-form" class="d-flex align-items-center gap-2">
+            {% csrf_token %}
+            <input type="number" name="amount" min="0.01" step="0.01" placeholder="Amount" class="form-control" style="width: 10rem;" required>
+            <button type="button" class="btn btn-success" data-url="{% url 'deposit' %}">Deposit</button>
+            <button type="button" class="btn btn-danger" data-url="{% url 'withdraw' %}">Withdraw</button>
+        </form>
+    </div>
+
+    <div class="col-sm-12 card p-2">
         <div id="portfolio-chart"></div>
     </div>
     
@@ -69,37 +78,19 @@
 
 <div class="row g-3">
     <div class="col-md-12 p-2">
-        <h2>My News</h2ß>
+        <h2>My News</h2>
     </div>
+    {% for article in articles %}
     <div class="col-md-6 card p-2">
-        <h4>My Transactions</h4>
-        <p>Lorem Ipsum</p>
+        
+        <h4>{{article.title}}</h4>
+        <p>{{article.description}}</p>
+        <img src="{{article.thumbnail.originalUrl}}" alt="{{article.title}}" class="img-fluid" width="320" height="180">
     </div>
-    <div class="col-md-6 card p-2">
-        <h4>My Transactions</h4>
-        <p>Lorem Ipsum</p>
-    </div>
-    <div class="col-md-6 card p-2">
-        <h4>My Transactions</h4>
-        <p>Lorem Ipsum</p>
-    </div>
-    <div class="col-md-6 card p-2">
-        <h4>My Transactions</h4>
-        <p>Lorem Ipsum</p>
-    </div>
-    <div class="col-md-6 card p-2">
-        <h4>My Transactions</h4>
-        <p>Lorem Ipsum</p>
-    </div>
-    <div class="col-md-6 card p-2">
-        <h4>Read More...</h4>
-    </div>
+    {% endfor %}
+    
 </div>
 
-<div class="row">
-    <div class="col-md-6 card p-2">
-        <h2>My Transactions</h2>
-    </div>
 {% endblock %}
 
 
@@ -161,6 +152,7 @@ const myChart = initChart('#portfolio-chart', buildPlaceholderSeries(7), {
 
 async function loadPeriod(period) {
   const series = await fetch(`/get_dashboard_chart/{{ user.id }}/?period=${period}`).then(response => response.json());
+  console.log(series)
   updateChart(myChart, series);
 }
 
@@ -174,5 +166,12 @@ $("#period-buttons button").on("click", function () {
 });
 
 loadPeriod("5d");
+
+// Deposit / withdraw, then reload so the balances at the top refresh
+$("#cash-form button").on("click", function () {
+  $.post($(this).data("url"), $("#cash-form").serialize())
+    .done(() => window.location.reload())
+    .fail((xhr) => console.error(xhr.responseText));
+});
 </script>
 {% endblock %}
