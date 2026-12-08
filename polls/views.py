@@ -1,3 +1,4 @@
+from collections import Counter
 from wsgiref import validate
 
 from django.shortcuts import render, redirect
@@ -11,7 +12,7 @@ from django.contrib.auth.models import User
 # Modules for yfinance and stock analyzer tools
 from polls.services import create_user_account, get_all_accounts, get_account
 from controllers.trading_services import TradingServices
-from controllers.yf_stock import HistoryPeriod
+from controllers.yf_stock import HistoryPeriod, YfStock
 from config.logger import get_logger
 from config.helpers import validate_ticker
 
@@ -22,7 +23,7 @@ logger = get_logger(__name__)
 
 def index(request):
     if request.user.is_authenticated:
-        return redirect('dashboard/')  # Redirect to the dashboard if the user is already logged in
+        return redirect('/dashboard/')  # Redirect to the dashboard if the user is already logged in
     
     if request.method == 'POST':
         # Handle the form submission here
@@ -34,7 +35,7 @@ def index(request):
         if user is not None:
             # A backend authenticated the credentials
             login(request, user)
-            response = redirect('dashboard/')
+            response = redirect('/dashboard/')
             response.set_cookie('sau_id', request.user.id)
 
             return response  # Redirect to the dashboard page after successful login
@@ -48,7 +49,7 @@ def index(request):
 
 def signup(request):
     if request.user.is_authenticated:
-        return redirect('dashboard/')  # Redirect to the dashboard if the user is already logged in
+        return redirect('/dashboard/')  # Redirect to the dashboard if the user is already logged in
     
     if request.method == 'POST':
         # Handle the form submission here
@@ -60,7 +61,7 @@ def signup(request):
         # You can add your logic to create a new user here
         if password == confirm_password:
             create_user_account(username, email, password)
-            return redirect('index')  # Redirect to the login page after successful signup
+            return redirect('/')  # Redirect to the login page after successful signup
 
     data = {
         'title': 'Sign Up'
@@ -72,7 +73,7 @@ def signup(request):
 def logout_view(request):
     # Log out the user
     logout(request)
-    response = redirect('index')
+    response = redirect('/')
     response.delete_cookie('sau_id')
 
     return response  # Redirect to the login page after logout
@@ -107,14 +108,49 @@ def dashboard(request):
         "holdings": holdings,
         "buying_power": buying_power,
         "invested_balance": invested_balance,
+        "articles": YfStock("NVDA").get_latest_news(6),
     }
 
     return render(request, 'dashboard.html', data)
 
 
+def cash_from_dashboard(request, action):
+    if request.method != "POST":
+        return JsonResponse({"error": "POST required"}, status=405)
+
+    amount = request.POST.get("amount", "")
+    try:
+        result = getattr(TradingServices(), action)(request.user.id, amount)
+    except ValueError as err:
+        return JsonResponse({"error": str(err)}, status=400)
+    return JsonResponse({"cash_balance": result["cash_balance"]}, safe=False)
+
+
+@login_required(login_url="/")
+def deposit_view(request):
+    return cash_from_dashboard(request, "deposit")
+
+
+@login_required(login_url="/")
+def withdraw_view(request):
+    return cash_from_dashboard(request, "withdraw")
+
+
 def get_dashboard_chart(request, user_id):
     ts = TradingServices()
-    return JsonResponse(ts.get_portfolio_history(request.user.id, request.GET.get("period", "5d")), safe=False)
+    series_list = ts.get_portfolio_history(request.user.id, request.GET.get("period", "5d"))
+    quantities = {p["ticker_id"]: p["quantity"] for p in ts.get_account_positions(request.user.id)}
+
+    # Counter adds values that share a date label, so each date's total is the sum across holdings.
+    # Each close is multiplied by the number of shares held of that ticker.
+    totals = Counter()
+    for series in series_list:
+        shares = quantities.get(series["id"], 0)
+        for point in series["values"]:
+            totals[point["label"]] += point["value"] * shares
+
+    values = [{"label": label, "value": round(totals[label], 2)} for label in sorted(totals)]
+    return JsonResponse([{"id": "portfolio", "values": values}], safe=False)
 
 
 @login_required(login_url="/")
@@ -145,7 +181,10 @@ def get_diversity_chart(request, user_id):
 @login_required(login_url="/")
 def stock(request, ticker):
     ts = TradingServices()
-    stock = ts.get_stock(request.user.id, ticker)
+    try:
+        stock = ts.get_stock(request.user.id, ticker)
+    except:
+        return redirect('/dashboard/')
     key_stats = ts.get_key_stats(ticker)
 
     data = {
@@ -155,7 +194,7 @@ def stock(request, ticker):
         "stock": stock,
         "key_stats": key_stats, 
     }
-    print(data)
+
     return render(request, "stock.html", data)
 
 
