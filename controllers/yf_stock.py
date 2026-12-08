@@ -159,10 +159,6 @@ class YfStock:
                     temp_item[d_key] = item["content"][d_key]
             filtered_news.append(temp_item)
         
-        # filtered_news=[ 
-        #   { key : item["content"][key] for key in desired_fields if key in item["content"]} 
-        #   for item in self.stock.get_news(count) 
-        # ]
 
         return filtered_news    
 
@@ -181,56 +177,3 @@ class YfStock:
         return yf.Ticker(ticker).info.get("sector")
 
 
-
-
-# TODO: Remove this when ready to submit project
-def tester():
-    """
-    Quick example of how to use this class
-    """
-
-    stock = YfStock("NVDA")
-    history = stock.get_history(HistoryPeriod.DAYS_1)
-
-    print(stock)
-
-    print("Data type")
-    print(type(history))
-
-    print("First five rows")
-    print(history.head())
-
-    print("Column names")
-    print(history.columns)
-
-    print("Number of rows")
-    print(len(history))
-
-    print("Latest available records")
-    print(history.tail(1))
-
-    print("closing price column")
-    print(f"latest close: {history["Close"].iloc[-1]:.2f}")
-
-
-    print ("\nFull history print")
-    print(history)
-
-    filtered = stock.get_latest_news(3)
-    print(filtered)                                                                                                                                                                                                     
-
-    print("Test latest news:\n")
-    for item in filtered:
-        print("\n\n***************************************************************************************" )
-        for key, value in item.items():
-            print(f"{key} : {value}\n")
-
-
-    print(f"Latest price: {stock.get_current_price()}")
-    print(f"Get company info: {stock.get_company_info()}")
-    print(f"get key statistics: {stock.key_statistics()}")
-
- 
-
-# Test driver
-# tester()

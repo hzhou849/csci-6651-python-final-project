@@ -186,13 +186,15 @@ def stock(request, ticker):
     except:
         return redirect('/dashboard/')
     key_stats = ts.get_key_stats(ticker)
+    news = ts.get_news(ticker, 3)
 
     data = {
         "title": f"Stock: {ticker}",
         "ticker": ticker,
         "account_id": request.user.id,
         "stock": stock,
-        "key_stats": key_stats, 
+        "key_stats": key_stats,
+        "news":news
     }
 
     return render(request, "stock.html", data)

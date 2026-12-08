@@ -29,3 +29,8 @@ def some_func( arg1:int, arg2:str...argX:any) -> <return_type>:
      """
 
 ```
+
+## Run instructions
+python manage.py makemigrations
+python manage.py migrate
+python manage.py runserver
