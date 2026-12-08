@@ -150,16 +150,14 @@ class YfStock:
         """
         desired_fields = {"id",  "title", "summary", "pubDate", "thumbnail"}
 
-        filtered_news = []
-        for item in self.stock.get_news(count):
-            temp_item={}
-            for d_key in desired_fields:
-                if d_key in item["content"]:
-                    # adds dict key  = value of d_key
-                    temp_item[d_key] = item["content"][d_key]
-            filtered_news.append(temp_item)
+        filtered_news = [
+        {
+            key: item["content"][key]
+            for key in desired_fields
+            if key in item["content"]
+        }
+        for item in self.stock.get_news(count)
         
-
         return filtered_news    
 
 
