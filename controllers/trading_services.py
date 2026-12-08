@@ -273,10 +273,35 @@ class TradingServices():
 
 
     def get_key_stats(self, ticker:str) -> list[str, any]:
+        """
+        Wrapper to get key stock page stats
+
+        Args:
+            Ticker: Ticker symbol for stock
+
+        Returns:
+            dict[marketcap, peRatio, divYield, avgVol, high/low, openPrice, vol, 52High/Low]
+        """
 
         key_stats = YfStock(ticker).key_statistics()
         logger.info(f"key_stat: {key_stats.get("marketCap")}")
+
         return key_stats
 
-    
+
+    def get_news(self, ticker:str, count:int) -> list[dict[str, any]]:
+        """
+        Wrapper to retrieve news for stock
+
+        Args:
+            ticker: stock ticker symbol
+            count: the number of articles to return
         
+        Returns:
+            List of dict[id, title, summary, pubDate, thumbnail]
+        """
+        news_articles = YfStock(ticker).get_latest_news(3)
+
+        logger.info(news_articles)
+        
+        return news_articles

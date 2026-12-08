@@ -27,6 +27,13 @@
 import { initChart, updateChart, buildPlaceholderSlices } from "{% static 'javascript/sau_pie_chart.js' %}";
 import { CHART_BREAKPOINTS } from "{% static 'javascript/sau_base.js' %}";
 
+const DIVERSITY_BREAKPOINTS = Object.fromEntries(
+  Object.entries(CHART_BREAKPOINTS).map(([key, breakpoint]) => [
+    key,
+    { ...breakpoint, fontSize: 13 }
+  ])
+);
+
 const myChart = initChart('#portfolio-chart', buildPlaceholderSlices(),
 {
   "themeId": "default-d3",
@@ -45,7 +52,7 @@ const myChart = initChart('#portfolio-chart', buildPlaceholderSlices(),
     "cardSurface": "#ffffff",
     "cardBorder": "#e5e7eb",
     "gridColor": "#e5e5e5",
-    "textPrimary": "#111111",
+    "textPrimary": "#ffffff",
     "textMuted": "#333333",
     "tooltipBg": "#ffffff",
     "tooltipText": "#111111",
@@ -92,7 +99,7 @@ const myChart = initChart('#portfolio-chart', buildPlaceholderSlices(),
     "legendPosition": "top",
     "transitionMs": 550
   },
-  "breakpoints": CHART_BREAKPOINTS
+  "breakpoints": DIVERSITY_BREAKPOINTS
 });
 
 const initialData = await fetch('/get_diversity_chart/{{ user.id }}/').then(response => response.json());
