@@ -39,17 +39,52 @@
 </div>
 
 <div class="row">
+    <div class="col-md-12 card m-2">
+        <h3>Key Statistics</h3>
+
+        <dl class="row mb-0">
+            {% for key, value in key_stats.items %}
+                <dt class="col-sm-6">{{ key }}</dt>
+                <dd class="col-sm-6">{{ value|default_if_none:"N/A" }}</dd>
+            {% empty %}
+                <dd>No statistics available.</dd>
+            {% endfor %}
+        </dl>
+    </div>
     <div class="col-md-12 col-sm-6 card m-2">
         <h3>Holdings:</h3>
-        <p>{{holdings}}</p>
+        {% if stock.quantity %}
+        <table class="table table-striped mb-0">
+            <thead>
+                <tr>
+                    <th>Symbol</th>
+                    <th>Shares</th>
+                    <th>Avg. Price</th>
+                    <th>Total Value</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td>
+                        <a href="{% url 'stock' stock.ticker %}">{{ stock.ticker }}</a>
+                    </td>
+                    <td>{{ stock.quantity }}</td>
+                    <td>${{ stock.avg_cost|floatformat:2 }}</td>
+                    <td>${{ stock.market_value|floatformat:2 }}</td>
+                </tr>
+            </tbody>
+        </table>
+        {% else %}
+        <p class="mb-0">You do not own this stock.</p>
+        {% endif %}
     </div>
     <div class="col-md-12 col-sm-6 card m-2">
-        <h3>Market Value:</h3>
-        <p>${{stock.market_value}}</p>
+        <h3> </h3>
+        <!-- <p>${{stock.market_value}}</p> -->
     </div>
     <div class="col-md-12 col-sm-6 card m-2">
-        <h3>Avg. Cost:</h3>
-        <p>${{stock.avg_cost}}</p>
+        <h3> </h3>
+        <p></p>
     </div>
 </div>
 
@@ -93,8 +128,12 @@ loadPeriod("5d");
 <script>
 $("#trade-form button").on("click", function () {
     $.post($(this).data("url"), $("#trade-form").serialize())
-        .done((data) => console.log(data))
-        .fail((xhr) => console.error(xhr.responseText));
+        .done(function () {
+            window.location.reload();
+        })
+        .fail(function (xhr) {
+            console.error(xhr.responseText);
+        });
 });
 </script>
 {% endblock %}

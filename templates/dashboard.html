@@ -9,7 +9,7 @@
 {% block content %}
 <div class="row">
     <div class="col-md-16 col-sm-12 p-2">
-        <h2>Invested Balance: ${{ invested_balance }}</h2>
+        <h2>Invested Balance: ${{ invested_balance|floatformat:2 }}</h2>
     </div>
 
     <div class="col-md-16 col-sm-12 p-2">
@@ -52,7 +52,10 @@
             <tbody>
                 {% for holding in holdings %}
                 <tr>
-                    <td>{{ holding.symbol }}</td>
+                     <!-- Build the stock detail URL using this holding's ticker symbol. -->
+                    <td>
+                        <a href="{% url 'stock' holding.symbol %}">{{ holding.symbol }}</a>
+                    </td>
                     <td>{{ holding.shares }}</td>
                     <td>${{ holding.price }}</td>
                     <td>${{ holding.total_value }}</td>
@@ -170,6 +173,6 @@ $("#period-buttons button").on("click", function () {
   loadPeriod(period);
 });
 
-loadPeriod("1W");
+loadPeriod("5d");
 </script>
 {% endblock %}
