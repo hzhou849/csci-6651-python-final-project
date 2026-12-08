@@ -126,11 +126,6 @@ loadPeriod("5d");
 </script>
 
 <script>
-// $("#trade-form button").on("click", function () {
-//     $.post($(this).data("url"), $("#trade-form").serialize())
-//         .done((data) => console.log(data))
-//         .fail((xhr) => console.error(xhr.responseText));
-// });
 $("#trade-form button").on("click", function () {
     $.post($(this).data("url"), $("#trade-form").serialize())
         .done(function () {

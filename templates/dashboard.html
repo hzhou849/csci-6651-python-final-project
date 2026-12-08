@@ -52,7 +52,6 @@
             <tbody>
                 {% for holding in holdings %}
                 <tr>
-                    <!-- <td>{{ holding.symbol }}</td> -->
                      <!-- Build the stock detail URL using this holding's ticker symbol. -->
                     <td>
                         <a href="{% url 'stock' holding.symbol %}">{{ holding.symbol }}</a>
