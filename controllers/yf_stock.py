@@ -17,7 +17,9 @@ import pandas as pd
 from enum import Enum, StrEnum
 from config.exceptions import TradeError, InvalidTickerError, YfStockDataError
 from config.helpers import validate_ticker
+from config.logger import get_logger
 
+logger = get_logger(__name__)
 
 
 # --- Enums ---
@@ -117,10 +119,11 @@ class YfStock:
         """
 
         info = self.stock.get_info()
+        logger.info(f"{info.get("marketCap")}")
         
 
         return {
-            "marketCap" : print(f"{info.get("marketCap"):,.0f}"),
+            "marketCap" : str(f"${info.get("marketCap"):,.0f}"),
             "peRatio" : round(info.get("trailingPE"), 2),
             "dividendYield": info.get("dividendYield"), 
             "averageVolume": info.get("averageVolume"),

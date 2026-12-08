@@ -146,12 +146,14 @@ def get_diversity_chart(request, user_id):
 def stock(request, ticker):
     ts = TradingServices()
     stock = ts.get_stock(request.user.id, ticker)
+    key_stats = ts.get_key_stats(ticker)
 
     data = {
         "title": f"Stock: {ticker}",
         "ticker": ticker,
         "account_id": request.user.id,
         "stock": stock,
+        "key_stats": key_stats, 
     }
     print(data)
     return render(request, "stock.html", data)

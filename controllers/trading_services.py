@@ -113,11 +113,19 @@ class TradingServices():
         Returns:
             [{"id": TICKER, "values": [{"label": "YYYY-MM-DD", "value": close}, ...]}]
         """
-        history = YfStock(ticker).get_history(period)
+
+        if ( period == HistoryPeriod.YEAR_1 ):
+            history = YfStock(ticker).get_history(period, interval=HistoryPeriod.MONTH_1)
+        elif ( period == HistoryPeriod.YEAR_5 or period == HistoryPeriod.MAX):
+            history = YfStock(ticker).get_history(period, interval=HistoryPeriod.MONTH_3)
+        else:
+            history = YfStock(ticker).get_history(period)
+
+
         values = [
             {"label": date.strftime("%Y-%m-%d"), "value": round(float(close), 2)}
-            for date, close in history["Close"].items()
-        ]
+            for date, close in history["Close"].items() ]
+        
         return [{"id": ticker.upper(), "values": values}]
 
 
@@ -264,9 +272,11 @@ class TradingServices():
         return sec_percent_list
 
 
+    def get_key_stats(self, ticker:str) -> list[str, any]:
 
-
-    
+        key_stats = YfStock(ticker).key_statistics()
+        logger.info(f"key_stat: {key_stats.get("marketCap")}")
+        return key_stats
 
     
         
