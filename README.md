@@ -22,15 +22,15 @@ python -m pip install -r requirements.txt
 ```
 
 
-```py
-def some_func( arg1:int, arg2:str...argX:any) -> <return_type>:
-     """
-     Description of what you want this fucntion to do
-     """
-
-```
-
 ## Run instructions
-python manage.py makemigrations
-python manage.py migrate
+
+1. Refresh migrations:
+```py
+ python manage.py makemigrations
+ python manage.py migrate
+```
+2. Start the server:
+```py
 python manage.py runserver
+```
+3. Open the local link ```127.0.0.1:<port>``` in browser
